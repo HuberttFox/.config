@@ -709,6 +709,38 @@ function Ensure-RimeModifyAccess([string]$Root, [string]$OwnerSid) {
     if (-not (Test-RimeRootWriteAccess $Root)) { throw "RIME root is not writable after ACL setup: $Root" }
 }
 
+function Get-RimeInspectedServerProcess([int]$Id) {
+    # A WeaselServer that is starting or stopping transiently reports no Path or
+    # UserName. Retry briefly so a normal restart is not mistaken for an
+    # uninspectable process. Returns $null when the process has exited; callers
+    # distinguish that from a live-but-unreadable process.
+    for ($attempt = 0; $attempt -lt 5; $attempt++) {
+        try {
+            $process = Get-Process -Id $Id -IncludeUserName -ErrorAction Stop
+            if ($process.HasExited) { return $null }
+            if (-not [string]::IsNullOrWhiteSpace([string]$process.Path) -and
+                -not [string]::IsNullOrWhiteSpace([string]$process.UserName)) {
+                return $process
+            }
+        } catch [Microsoft.PowerShell.Commands.ProcessCommandException] {
+            # No such process any more: it exited between enumeration and now.
+            return $null
+        } catch { }
+        Start-Sleep -Milliseconds (100 * ($attempt + 1))
+    }
+    return $null
+}
+
+function Test-RimeServerProcessExited([int]$Id) {
+    # Only an authoritative "no such process" counts as exited. Any other
+    # failure (access denied, unreadable state) must stay a blocker.
+    try { $null = Get-Process -Id $Id -ErrorAction Stop; return $false }
+    catch [Microsoft.PowerShell.Commands.ProcessCommandException] {
+        return ($_.Exception.Message -match '(?i)cannot find|no process|not found')
+    }
+    catch { return $false }
+}
+
 function Get-RimeMatchingServerProcesses([string]$InstallDirectory, [string]$OwnerSid) {
     Assert-RimeWindowsHost
     $InstallDirectory = Assert-RimePlainExistingDirectory $InstallDirectory 'Weasel installation directory'
@@ -723,8 +755,15 @@ function Get-RimeMatchingServerProcesses([string]$InstallDirectory, [string]$Own
         catch { $unverified++; continue }
         # Another session's server is intentionally out of scope, not a failure.
         if ($candidateSession -ne $session) { continue }
+        $process = Get-RimeInspectedServerProcess ([int]$candidate.Id)
+        if ($null -eq $process) {
+            # A server that exited on its own is not a blocker. A live but
+            # unreadable one still is: it may be the runtime we must stop.
+            if (Test-RimeServerProcessExited ([int]$candidate.Id)) { continue }
+            $unverified++
+            continue
+        }
         try {
-            $process = Get-Process -Id $candidate.Id -IncludeUserName -ErrorAction Stop
             $path = Normalize-RimeWindowsPath (Assert-RimePlainExistingFile ([string]$process.Path) 'WeaselServer executable')
             $sid = Convert-RimeAccountToSid $process.UserName
             $started = $process.StartTime.ToUniversalTime()
@@ -758,7 +797,8 @@ function Get-RimeVerifiedServerProcess($Record, [string]$InstallDirectory, [stri
         $InstallDirectory = Assert-RimePlainExistingDirectory $InstallDirectory 'Weasel installation directory'
         $expected = Normalize-RimeWindowsPath (Assert-RimePlainExistingFile (Get-RimeChildPath $InstallDirectory 'WeaselServer.exe') 'WeaselServer executable')
         $session = Get-RimeCurrentSessionId
-        $process = Get-Process -Id ([int]$Record.Id) -IncludeUserName -ErrorAction Stop
+        $process = Get-RimeInspectedServerProcess ([int]$Record.Id)
+        if ($null -eq $process) { return $null }
         $path = Normalize-RimeWindowsPath (Assert-RimePlainExistingFile ([string]$process.Path) 'WeaselServer executable')
         $sid = Convert-RimeAccountToSid $process.UserName
         $started = $process.StartTime.ToUniversalTime()

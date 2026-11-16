@@ -161,6 +161,8 @@ flowchart TD
 - Cleanup removes or restores only current-run owned, fingerprint-matching paths; unknown software, AppData, and registry entries are never deleted.
 - Each component prints `[i/N] name - status (duration)` and updates a `Write-Progress` bar; long child output streams into `logs/bootstrap.log` and the report records `logPath`. `-Quiet` keeps only the log, and `-NoProgress` keeps text lines without the bar.
 - When `D:` is a suitable fixed disk, WinGet items with a declared `installLocation` are attempted there (`--location`) and the report records the attempted and actual locations; the system drive remains the fallback.
+- Optional packages are selectable (`-OptionalItem`, `-SelectAllOptional`, `-NoOptionalSelection`, `-InteractiveOptional`) and removable through the separate `-UninstallOptional` operation; the selection is part of the package-plan hash.
+- The `powershell-profile` component also repairs the CurrentUser execution policy and merges the Windows Terminal appearance/default profile; `-DisableSmartAppControl` is an explicit opt-in that records the previous value. See [Windows bootstrap packages](windows-bootstrap-packages.md) for the exact contracts.
 - The execution record for this lifecycle is in [the acceptance evidence](handoff-windows-rime-native-acceptance-evidence.md).
 
 ## Native Windows acceptance

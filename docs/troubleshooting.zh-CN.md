@@ -90,6 +90,15 @@ Previous Windows bootstrap run is unfinished (failed); use -Resume or inspect -R
 
 上一次运行未完成。先运行 `-Report`，修复报告中指出的组件，然后执行 `-Resume` 或 `-CleanupFailed`。已完成的 state 同样会拒绝新的 `Run`；请改用 `-Verify` 或 `-Report`。
 
+## Windows 提示找不到字体
+
+`Unable to find the following fonts` 有两个独立来源：
+
+- **Windows Terminal** — `profiles.defaults.font.face` 指向了未安装的家族。固定版本的 Nerd Fonts 归档注册的是缩写家族名（`JetBrainsMono NFM`、`JetBrainsMono NF` 等），不一定与其它发行版使用的长名 `JetBrainsMono Nerd Font Mono` 一致。bootstrap 会探测已安装家族并写入实际存在的名字；重跑即可，或在 Windows Terminal 设置里手动选择列表中的家族。
+- **Weasel/RIME** — 薄荷上游的 `weasel.yaml` 在 `style/font_face` 中列了 macOS 专属的 `SF Pro` 与未安装的 `Noto Color Emoji`。受管的 `weasel.custom.yaml` 会用 Windows 可用字体覆盖该列表；重新部署 `windows/install.ps1` 即可生效。
+
+用户字体必须在 `HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts` 中以**绝对路径**注册。旧版安装器写入的裸文件名会导致字体无法加载，即使文件和注册表值都存在。重跑 bootstrap 会修复这些条目，并在当前会话中注册字体，无需注销。
+
 ## Windows bootstrap 锁竞争
 
 `bootstrap.lock` 与 `install.lock` 文件可能在运行结束后继续存在于磁盘上，这是预期行为：只有持有句柄期间锁才是独占的，后续运行会复用同一路径。若获取锁失败，应等待另一个 bootstrap 进程退出后重试，不要删除锁文件来强行推进。

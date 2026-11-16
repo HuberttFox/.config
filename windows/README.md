@@ -53,7 +53,8 @@ From Git Bash, MSYS2, or Cygwin on Windows:
 
 `bootstrap.sh` is the unified entry: on MINGW/MSYS/Cygwin it forwards to the
 full Windows bootstrap (`windows-bootstrap/install.ps1`, PowerShell 7 or
-Windows PowerShell 5.1), which runs this RIME installer for the Mint step. On
+Windows PowerShell 5.1), which runs this RIME installer for the RIME step
+(ice, mint and moqi). On
 macOS it delegates to `install.sh`; on Linux and WSL it exits with status `2`.
 Use `windows/install.ps1` directly for RIME-only control.
 
@@ -129,7 +130,7 @@ layout are rejected.
 | Profile | Active schema(s) | Source policy |
 | --- | --- | --- |
 | Ice | `rime_ice` | Pinned `iDvel/rime-ice` archive, including its active dictionaries, Lua, OpenCC, `melt_eng`, and `radical_pinyin` assets. |
-| Mint | `rime_mint_flypy` | Pinned `Mintimate/oh-my-rime` archive, including its active dictionaries, Lua, OpenCC, `radical_pinyin`, `wubi98_mint`, `stroke`, and `melt_eng` assets. |
+| Mint | `double_pinyin_flypy` | Pinned `Mintimate/oh-my-rime` archive, defaulting to the pure Xiaohe (flypy) double-pinyin schema. Includes its Wanxiang dictionary set (`dicts/rime_mint.*`), Lua, OpenCC, `radical_pinyin`, `wubi98_mint`, `stroke`, and `melt_eng` assets. The generated `weasel.custom.yaml` sets `style/horizontal`, `style/candidate_list_layout: linear`, and a Windows-safe `style/font_face` that drops the macOS-only `SF Pro` and absent `Noto Color Emoji`; color scheme and sizes stay upstream-owned. |
 | Moqi Lite | `moqi_wan_flypymo`, `moqi_single_xh` | Pinned Moqi archive plus pinned Cangjie, Stroke, and official Luna Pinyin overlays. Lite generates `moqi_wan.lite` and omits Full-only large/cell dictionaries. |
 | Moqi Full | same schemas | Same closure, with `moqi_wan.extended`, all selected `cn_dicts`, `cn_dicts_common`, and `cn_dicts_cell` resources. |
 

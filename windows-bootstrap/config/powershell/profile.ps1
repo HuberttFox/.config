@@ -6,5 +6,14 @@ if (Get-Command starship -ErrorAction SilentlyContinue) {
 if (Get-Command zoxide -ErrorAction SilentlyContinue) {
     Invoke-Expression (& { (zoxide init powershell | Out-String) })
 }
-Set-PSReadLineOption -EditMode Windows -ErrorAction SilentlyContinue
-Set-PSReadLineOption -PredictionSource History -ErrorAction SilentlyContinue
+# Cosmetic PSReadLine settings must never stop the profile from loading. The
+# guarded block covers two real cases: older PSReadLine builds lack
+# -PredictionSource (a hard binding error -ErrorAction cannot suppress), and any
+# host without virtual terminal support rejects the suggestion feature.
+try {
+    Set-PSReadLineOption -EditMode Windows -ErrorAction Stop
+    if ((Get-Command Set-PSReadLineOption).Parameters.ContainsKey('PredictionSource')) {
+        Set-PSReadLineOption -PredictionSource History -ErrorAction Stop
+    }
+} catch {
+}

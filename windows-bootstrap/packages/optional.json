@@ -279,6 +279,32 @@
       "cleanupMode": "winget-uninstall-if-new"
     },
     {
+      "name": "Node.js LTS",
+      "mode": "winget",
+      "wingetId": "OpenJS.NodeJS.LTS",
+      "version": "winget-latest-stable",
+      "architecture": "x64",
+      "silentInstallArgs": ["--silent", "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity", "--scope", "machine"],
+      "uninstallCommand": {"type": "winget", "args": ["uninstall", "--id", "{wingetId}", "--exact", "--silent", "--accept-source-agreements", "--disable-interactivity"]},
+      "source": "winget:OpenJS.NodeJS.LTS",
+      "checksum": "winget-source-signed",
+      "verification": {"type": "winget-list", "command": "OpenJS.NodeJS.LTS", "args": [], "expected": "installed in winget list"},
+      "cleanupMode": "winget-uninstall-if-new"
+    },
+    {
+      "name": "GitHub CLI",
+      "mode": "winget",
+      "wingetId": "GitHub.cli",
+      "version": "winget-latest-stable",
+      "architecture": "x64",
+      "silentInstallArgs": ["--silent", "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity", "--scope", "machine"],
+      "uninstallCommand": {"type": "winget", "args": ["uninstall", "--id", "{wingetId}", "--exact", "--silent", "--accept-source-agreements", "--disable-interactivity"]},
+      "source": "winget:GitHub.cli",
+      "checksum": "winget-source-signed",
+      "verification": {"type": "winget-list", "command": "GitHub.cli", "args": [], "expected": "installed in winget list"},
+      "cleanupMode": "winget-uninstall-if-new"
+    },
+    {
       "name": "7-Zip",
       "mode": "winget",
       "wingetId": "7zip.7zip",
@@ -378,6 +404,23 @@
       "installerType": "portableapps-paf",
       "cleanupMode": "manual",
       "reason": "PortableApps.com package is pinned and SHA-256 verified, but its installer has no verified silent contract. The bootstrap only downloads/verifies it; GUI launch and deployment completion require explicit user confirmation."
+    },
+    {
+      "name": "InputTip",
+      "mode": "winget",
+      "wingetId": "abgox.InputTip",
+      "version": "winget-latest-stable",
+      "architecture": "x64",
+      "executionContext": "user",
+      "silentInstallArgs": ["--silent", "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity", "--scope", "user"],
+      "uninstallCommand": {"type": "winget", "args": ["uninstall", "--id", "{wingetId}", "--exact", "--silent", "--accept-source-agreements", "--disable-interactivity"]},
+      "source": "winget:abgox.InputTip",
+      "homepage": "https://inputtip.abgox.com/",
+      "checksum": "winget-source-signed",
+      "verification": {"type": "winget-list", "command": "abgox.InputTip", "args": [], "expected": "installed in normal-user WinGet list"},
+      "installerType": "portable",
+      "inputTipConfig": {"cursorActive": true, "launchAtStartup": "startup-folder"},
+      "cleanupMode": "winget-uninstall-if-new"
     },
     {
       "name": "Spotify",

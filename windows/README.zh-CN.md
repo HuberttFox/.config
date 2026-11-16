@@ -33,7 +33,7 @@ pwsh.exe -NoProfile -File .\windows\install.ps1
 ./bootstrap.sh
 ```
 
-`bootstrap.sh` 是统一入口：MINGW/MSYS/Cygwin 下转发到完整 Windows bootstrap（`windows-bootstrap/install.ps1`，PowerShell 7 或 Windows PowerShell 5.1），其中会调用本安装器完成 Mint 步骤；macOS 仍委派 `install.sh`；Linux/WSL 返回状态 `2`。只想控制 RIME 时可直接用 `windows/install.ps1`。
+`bootstrap.sh` 是统一入口：MINGW/MSYS/Cygwin 下转发到完整 Windows bootstrap（`windows-bootstrap/install.ps1`，PowerShell 7 或 Windows PowerShell 5.1），其中会调用本安装器完成 RIME 步骤（ice、mint、moqi 三个方案）；macOS 仍委派 `install.sh`；Linux/WSL 返回状态 `2`。只想控制 RIME 时可直接用 `windows/install.ps1`。
 
 常用变体：
 
@@ -93,7 +93,7 @@ Registry `RimeUserDir` 只写为 `<RimeRoot>\RimeConfig`。日常切换只改经
 | Profile | 活跃 schema | 来源与闭包 |
 | --- | --- | --- |
 | Ice | `rime_ice` | 锁定 `iDvel/rime-ice` archive，包含活跃 dictionary、Lua、OpenCC、`melt_eng`、`radical_pinyin`。 |
-| Mint | `rime_mint_flypy` | 锁定 `Mintimate/oh-my-rime` archive，包含活跃 dictionary、Lua、OpenCC、`radical_pinyin`、`wubi98_mint`、`stroke`、`melt_eng`。 |
+| Mint | `double_pinyin_flypy` | 锁定 `Mintimate/oh-my-rime` archive，默认使用纯小鹤双拼方案。包含万象词库（`dicts/rime_mint.*`）、Lua、OpenCC、`radical_pinyin`、`wubi98_mint`、`stroke`、`melt_eng`。生成的 `weasel.custom.yaml` 设置 `style/horizontal`、`style/candidate_list_layout: linear`，以及一份 Windows 可用的 `style/font_face`（去掉 macOS 专属的 `SF Pro` 与未安装的 `Noto Color Emoji`）；配色与字号仍归上游所有。 |
 | Moqi Lite | `moqi_wan_flypymo`、`moqi_single_xh` | 锁定 Moqi + Cangjie、Stroke、官方 Luna Pinyin overlay；生成 `moqi_wan.lite`，不含 Full-only 大字表/cell dictionary。 |
 | Moqi Full | 相同 schema | 同一闭包，使用 `moqi_wan.extended`，含选定 `cn_dicts`、`cn_dicts_common`、`cn_dicts_cell`。 |
 

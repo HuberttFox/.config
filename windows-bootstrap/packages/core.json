@@ -59,6 +59,8 @@
       "version": "repo-pinned-rime-lock",
       "architecture": "x64",
       "silentInstallArgs": [
+        "-InitialProfile",
+        "mint",
         "-DeployMode",
         "Quiet",
         "-NoRaycast",
@@ -74,16 +76,14 @@
         "type": "rime-install-report-and-junction",
         "command": "windows/install.ps1",
         "args": [
-          "-Profiles",
-          "mint",
           "-InitialProfile",
           "mint",
           "-DeployMode",
           "Quiet"
         ],
-        "expected": "mint completed, selector and RimeUserDir verified"
+        "expected": "ice, mint and moqi completed (installer default), selector and RimeUserDir verified"
       },
-      "verifyCommand": "RimeConfig Junction + mint profile",
+      "verifyCommand": "RimeConfig Junction + ice/mint/moqi profiles",
       "cleanupMode": "manual"
     },
     {

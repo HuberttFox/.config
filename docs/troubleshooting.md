@@ -90,6 +90,15 @@ Previous Windows bootstrap run is unfinished (failed); use -Resume or inspect -R
 
 The previous run did not finish. Inspect `-Report`, fix the reported component, then run `-Resume` or `-CleanupFailed`. A completed state also rejects a new `Run`; use `-Verify` or `-Report` instead.
 
+## Windows reports missing fonts
+
+`Unable to find the following fonts` has two independent causes:
+
+- **Windows Terminal** — `profiles.defaults.font.face` names a family that is not installed. The pinned Nerd Fonts archive registers abbreviated families (`JetBrainsMono NFM`, `JetBrainsMono NF`, …), which need not match the long `JetBrainsMono Nerd Font Mono` name used by other builds. The bootstrap probes the installed families and writes one that exists; rerun it, or set the face manually to a family listed in Windows Terminal settings.
+- **Weasel/RIME** — Mint's upstream `weasel.yaml` lists the macOS-only `SF Pro` and the uninstalled `Noto Color Emoji` in `style/font_face`. The managed `weasel.custom.yaml` overrides that list with Windows-available fonts. Redeploy with `windows/install.ps1` to apply it.
+
+Per-user fonts must be registered under `HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts` **with the absolute file path**. A bare filename — what earlier installer builds wrote — leaves the font unloadable even though the file and the registry value both exist. Rerunning the bootstrap repairs those entries and registers the fonts in the current session, so no logoff is required.
+
 ## Windows bootstrap lock contention
 
 `bootstrap.lock` and `install.lock` paths may remain on disk after a run. Persistence is expected: the lock is exclusive only while a handle is held, and a later run reuses the same path. If acquisition fails, wait for the other bootstrap process to exit and retry; do not delete the lock file to force progress.

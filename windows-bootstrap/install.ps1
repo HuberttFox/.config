@@ -26,7 +26,13 @@ param(
     [string[]]$ExtensionManifest = @(),
     [switch]$PlanOnly,
     [string]$ApprovePlan,
-    [string]$BootstrapPackagePlanPath
+    [string]$BootstrapPackagePlanPath,
+    [string[]]$OptionalItem = @(),
+    [switch]$SelectAllOptional,
+    [switch]$NoOptionalSelection,
+    [switch]$InteractiveOptional,
+    [switch]$UninstallOptional,
+    [switch]$DisableSmartAppControl
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -35,6 +41,39 @@ $script:BootstrapRoot = $PSScriptRoot
 $script:RepositoryRoot = Split-Path -Parent $script:BootstrapRoot
 $script:LibraryPath = Join-Path $script:BootstrapRoot 'lib\Bootstrap.Core.ps1'
 . $script:LibraryPath
+$script:OptionalSelectionCache = $null
+
+function Get-BootstrapOptionalSelectionRequest {
+    # Explicit flags win. Without them the menu runs only when asked for; an
+    # unattended run therefore never blocks. A bare -OptionalItem/All keeps the
+    # old "install the whole optional group" behavior available.
+    $states = @()
+    if (@($OptionalItem | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) }).Count -gt 0) { $states += 'list' }
+    if ($SelectAllOptional) { $states += 'all' }
+    if ($NoOptionalSelection) { $states += 'none' }
+    if ($InteractiveOptional) { $states += 'menu' }
+    if ($states.Count -gt 1) { throw "Choose only one optional selection mode: $($states -join ', ')" }
+    if ($states.Count -eq 1) { return $states[0] }
+    return ''
+}
+
+function Get-BootstrapSelectedOptionalItems {
+    # Resolve once per process: the plan is built several times (validation,
+    # normal-user phase, elevated child), and an interactive menu must not be
+    # shown more than once.
+    if ($null -ne $script:OptionalSelectionCache) { return @($script:OptionalSelectionCache) }
+    $mode = Get-BootstrapOptionalSelectionRequest
+    $items = @(Get-BootstrapOptionalItems (Join-Path $script:BootstrapRoot 'packages'))
+    $resolved = switch ($mode) {
+        'none' { @() }
+        'all' { $items }
+        'list' { @(Resolve-BootstrapOptionalSelection $OptionalItem $items $false $false) }
+        'menu' { @(Show-BootstrapOptionalSelectionMenu $items) }
+        default { $items }
+    }
+    $script:OptionalSelectionCache = @($resolved)
+    return @($script:OptionalSelectionCache)
+}
 
 function Get-BootstrapComponentFiles([string]$SelectedProfile, [bool]$IncludeOptional) {
     switch ($SelectedProfile) {
@@ -52,6 +91,16 @@ function Get-BootstrapComponentFiles([string]$SelectedProfile, [bool]$IncludeOpt
 
 function Get-BootstrapSelectedPackagePlan([string]$SelectedProfile, [bool]$IncludeOptional, [string[]]$RequestedExtensions, [string]$SnapshotPath, [string]$RunId, [string]$Approval) {
     $builtInItems = @(Get-BootstrapManifestItems (Join-Path $script:BootstrapRoot 'packages') (Get-BootstrapComponentFiles $SelectedProfile $IncludeOptional))
+    $touchesOptional = $IncludeOptional -or $SelectedProfile -eq 'Optional'
+    if ($touchesOptional -and (Get-BootstrapOptionalSelectionRequest) -ne '') {
+        # Filter the optional group to the explicit selection so the plan hash
+        # covers exactly the packages this run will touch. Core and base items
+        # are never dropped.
+        $allOptional = @(Get-BootstrapOptionalItems (Join-Path $script:BootstrapRoot 'packages'))
+        $selectedKeys = @(Get-BootstrapSelectedOptionalItems | ForEach-Object { Get-BootstrapPackageItemKey $_ })
+        $unselectedKeys = @($allOptional | ForEach-Object { Get-BootstrapPackageItemKey $_ } | Where-Object { $_ -notin $selectedKeys })
+        $builtInItems = @($builtInItems | Where-Object { (Get-BootstrapPackageItemKey $_) -notin $unselectedKeys })
+    }
     if (-not [string]::IsNullOrWhiteSpace($SnapshotPath)) {
         if ($SelectedProfile -ne 'Extension') { throw 'Bootstrap package-plan snapshots are only valid with Profile Extension' }
         if (@($RequestedExtensions).Count -gt 0) { throw 'Bootstrap package-plan snapshot cannot be combined with ExtensionManifest' }
@@ -213,6 +262,7 @@ function Get-BootstrapOperation {
     if ($Verify) { $requested += 'Verify' }
     if ($Report) { $requested += 'Report' }
     if ($CleanupFailed) { $requested += 'Cleanup' }
+    if ($UninstallOptional) { $requested += 'UninstallOptional' }
     if ($requested.Count -gt 1) {
         throw "Choose only one operation switch: $($requested -join ', ')"
     }
@@ -548,6 +598,36 @@ function Invoke-BootstrapRun {
 
     Enter-BootstrapLock $context
     try {
+        if ($UninstallOptional) {
+            # Uninstall is its own operation: it never installs, never touches
+            # core components, and never deletes application data. It runs under
+            # the same lock as every other mutating operation.
+            $context.State.phase = 'optional-uninstall'
+            Save-BootstrapContext $context
+            $winget = if ($DryRun) { $null } else { Get-BootstrapCommandPath 'winget.exe' }
+            $targets = @(Get-BootstrapSelectedOptionalItems)
+            if ($targets.Count -eq 0) {
+                Add-BootstrapResult $context 'optional-uninstall' 'optional-uninstall' 'skipped' 'No optional package selected for uninstall' $null | Out-Null
+            } else {
+                Write-BootstrapConsole $context ("Optional uninstall: {0} item(s)" -f $targets.Count)
+                foreach ($target in $targets) {
+                    Write-BootstrapConsole $context (Format-BootstrapStepLine 0 $targets.Count ([string]$target.name) '' 0)
+                    Invoke-BootstrapStep $context ([string]$target.name) 'optional-uninstall' {
+                        $provider = Get-BootstrapItemProvider $target
+                        if ($provider -eq 'winget') {
+                            Invoke-BootstrapWingetUninstall $context $target $winget
+                        } else {
+                            [pscustomobject]@{ status = 'manual_required'; message = "Provider '$provider' has no automated uninstall; remove it manually"; details = $target }
+                        }
+                    } | Out-Null
+                    $stepResult = Get-BootstrapLatestResult $context ([string]$target.name)
+                    Write-BootstrapConsole $context (Format-BootstrapStepLine 0 $targets.Count ([string]$target.name) ([string]$stepResult.status) 0)
+                }
+            }
+            $context.State.phase = 'completed'
+            Save-BootstrapContext $context
+            return $context
+        }
         if ($operation -eq 'Verify') {
             $verificationSnapshotPath = $BootstrapPackagePlanPath
             $verificationApproval = $ApprovePlan
@@ -641,6 +721,22 @@ function Invoke-BootstrapRun {
         $context.State.phase = if ([string]$selected -eq 'Extension') { 'extension' } else { 'preflight' }
         $context.State.nextPhase = if ([string]$selected -eq 'Extension') { 'extension' } else { 'base' }
         Save-BootstrapContext $context
+
+        # Smart App Control blocks unsigned launchers even when WinGet reports
+        # the package installed. Only an explicit opt-in changes this host
+        # security setting; the previous value is recorded in the report.
+        $smartAppControl = Get-BootstrapSmartAppControlState
+        if ($smartAppControl.state -in @('enforced', 'evaluation')) {
+            if ($DryRun) {
+                Add-BootstrapResult $context 'smart-app-control' 'preflight' 'skipped' "Dry run: Smart App Control is '$($smartAppControl.state)' and would be left unchanged" $smartAppControl | Out-Null
+            } elseif ($DisableSmartAppControl) {
+                Invoke-BootstrapStep $context 'smart-app-control' 'preflight' { Disable-BootstrapSmartAppControl $context } | Out-Null
+            } else {
+                Add-BootstrapResult $context 'smart-app-control' 'preflight' 'manual_required' "Smart App Control is '$($smartAppControl.state)'; unsigned launchers may be blocked. Rerun with -DisableSmartAppControl to turn it off (this is not reversible on older Windows builds)." $smartAppControl | Out-Null
+            }
+        } elseif (-not $DryRun) {
+            Add-BootstrapResult $context 'smart-app-control' 'preflight' 'completed' "Smart App Control is '$($smartAppControl.state)'" $smartAppControl | Out-Null
+        }
 
         if (-not $NoNetworkCheck) {
             $network = Test-BootstrapNetwork ([bool]$DryRun)
@@ -751,7 +847,7 @@ function Invoke-BootstrapRun {
 try {
     # PlanOnly and DryRun are read-only. Neither creates state nor requests UAC.
     $operation = Get-BootstrapOperation
-    if ($PlanOnly -and ($Resume -or $Verify -or $Report -or $CleanupFailed -or $DryRun)) {
+    if ($PlanOnly -and ($Resume -or $Verify -or $Report -or $CleanupFailed -or $UninstallOptional -or $DryRun)) {
         throw 'PlanOnly cannot be combined with an operation switch or DryRun'
     }
     if ($PlanOnly) {
@@ -798,10 +894,18 @@ try {
             throw "Bootstrap extension package plan requires -ApprovePlan $($preflightPlan.hash); run -PlanOnly first"
         }
     }
-    if (-not $DryRun -and -not $isAdministrator -and [bool]$NoElevate -and $operation -in @('Run', 'Resume', 'Verify', 'Cleanup')) {
+    if (-not $DryRun -and -not $isAdministrator -and [bool]$NoElevate -and $operation -in @('Run', 'Resume', 'Verify', 'Cleanup', 'UninstallOptional')) {
         throw "Administrator privileges are required for '$operation'; -NoElevate forbids the required relaunch"
     }
-    if (Test-BootstrapElevationRequired $isAdministrator $operation ([bool]$NoElevate)) {
+    # Uninstall only needs elevation when at least one selected package is
+    # machine-scoped. User-scoped WinGet registrations must be removed from the
+    # owning normal-user token; an elevated retry cannot see them.
+    $uninstallNeedsElevation = $false
+    if ($operation -eq 'UninstallOptional') {
+        $uninstallNeedsElevation = @(Get-BootstrapSelectedOptionalItems | Where-Object { (Get-BootstrapItemExecutionContext $_) -ne 'user' }).Count -gt 0
+    }
+    $needsElevation = if ($operation -eq 'UninstallOptional') { $uninstallNeedsElevation } else { Test-BootstrapElevationRequired $isAdministrator $operation ([bool]$NoElevate) }
+    if ($needsElevation) {
         $relayStateRoot = if ([string]::IsNullOrWhiteSpace($StateRoot)) { Get-BootstrapDefaultStateRoot } else { [IO.Path]::GetFullPath($StateRoot) }
         $elevationPlan = $null
         $elevationSnapshotPath = ''
@@ -845,7 +949,20 @@ try {
         if ([string]::IsNullOrWhiteSpace($hostPath)) { $hostPath = Join-Path $PSHOME 'powershell.exe' }
         # External source manifests never cross the privilege boundary. The child
         # receives only the protected, hash-bound plan snapshot.
+        # An interactive selection is resolved once in this process; the elevated
+        # child must receive explicit names instead of the menu flag, otherwise
+        # it would prompt again in a second console.
+        $resolvedOptionalNames = $null
+        if ($InteractiveOptional -and $operation -in @('Run', 'Resume', 'UninstallOptional')) {
+            $resolvedOptionalNames = @(Get-BootstrapSelectedOptionalItems | ForEach-Object { [string]$_.name })
+        }
         $elevationParameters = Get-BootstrapElevatedChildParameters $PSBoundParameters $elevationSnapshotPath $elevationApproval
+        if ($null -ne $resolvedOptionalNames) {
+            foreach ($name in @('InteractiveOptional', 'SelectAllOptional', 'NoOptionalSelection')) { [void]$elevationParameters.Remove($name) }
+            # `pwsh -File` binds only the first token of a multi-value parameter,
+            # so the resolved selection crosses UAC as one comma-joined string.
+            $elevationParameters['OptionalItem'] = (@($resolvedOptionalNames) -join ',')
+        }
         # Preserve parent resolution when UAC starts from a different working directory.
         $elevationParameters['StateRoot'] = $relayStateRoot
         if ($operation -in @('Run', 'Resume') -or ($operation -in @('Verify', 'Cleanup') -and $selectedPlanProfile -eq 'Extension')) {

@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 [CmdletBinding()]
 param()
 
@@ -208,7 +208,7 @@ try {
 
     Invoke-TestCase 'manifest metadata contract' {
         $items = @(Get-BootstrapManifestItems (Join-Path $script:RepoRoot 'windows-bootstrap\packages') @('base.json', 'core.json', 'optional.json'))
-        Assert-Test ($items.Count -eq 36) 'unexpected manifest item count'
+        Assert-Test ($items.Count -eq 39) 'unexpected manifest item count'
         Assert-Test (@($items | Where-Object { $_.mode -eq 'download' }).Count -gt 0) 'download item missing'
         Assert-Test (@($items | Where-Object { $_.mode -eq 'portable-handoff' }).Count -eq 1) 'portable handoff item missing'
         Assert-Test (@($items | Where-Object { $_.mode -eq 'winget' -and $_.architecture -eq 'x64' }).Count -gt 0) 'x64 WinGet metadata missing'
@@ -618,7 +618,7 @@ try {
 
     Invoke-TestCase 'requested Windows software contracts are present' {
         $items = @(Get-BootstrapManifestItems (Join-Path $script:RepoRoot 'windows-bootstrap\packages') @('optional.json'))
-        foreach ($id in @('Mozilla.Firefox', 'Microsoft.Edge', 'Google.Chrome', 'Python.Python.3.14', '7zip.7zip', 'zufuliu.notepad4', 'SumatraPDF.SumatraPDF', 'LiErHeXun.Quicker', 'PixPin.PixPin', 'Daum.PotPlayer', 'Spotify.Spotify')) {
+        foreach ($id in @('Mozilla.Firefox', 'Microsoft.Edge', 'Google.Chrome', 'Python.Python.3.14', 'OpenJS.NodeJS.LTS', 'GitHub.cli', 'abgox.InputTip', '7zip.7zip', 'zufuliu.notepad4', 'SumatraPDF.SumatraPDF', 'LiErHeXun.Quicker', 'PixPin.PixPin', 'Daum.PotPlayer', 'Spotify.Spotify')) {
             Assert-Test (@($items | Where-Object { [string](Get-BootstrapObjectProperty $_ 'wingetId') -eq $id }).Count -eq 1) "requested package missing: $id"
         }
         $spotify = @($items | Where-Object { [string](Get-BootstrapObjectProperty $_ 'wingetId') -eq 'Spotify.Spotify' })[0]
@@ -632,6 +632,80 @@ try {
         Assert-Equal ([string]$potPlayer.checksum) 'sha256:9c6b0364be94af7bbd117dd05df7485dfd965ee8785e44af6a0129c745f21913' 'PotPlayer PortableApps hash changed'
         Assert-Equal ([string]$potPlayer.verification.launcher) 'PotPlayerPortable.exe' 'PotPlayer launcher contract missing'
         Assert-Equal ([string]$potPlayer.verification.coreExecutable) 'App\PotPlayer\PotPlayerMini64.exe' 'PotPlayer core executable contract missing'
+    }
+
+    Invoke-TestCase 'InputTip is a normal-user portable WinGet item' {
+        $items = @(Get-BootstrapManifestItems (Join-Path $script:RepoRoot 'windows-bootstrap\packages') @('optional.json'))
+        $inputTip = @($items | Where-Object { [string](Get-BootstrapObjectProperty $_ 'wingetId') -eq 'abgox.InputTip' })[0]
+        Assert-Test ($null -ne $inputTip) 'InputTip package missing'
+        Assert-Equal ([string]$inputTip.mode) 'winget' 'InputTip must use WinGet'
+        Assert-Equal (Get-BootstrapItemExecutionContext $inputTip) 'user' 'InputTip must run in the normal-user phase'
+        Assert-Test (Test-BootstrapWinGetUserScope -InstallArguments @($inputTip.silentInstallArgs)) 'InputTip must declare --scope user'
+        Assert-Equal ([string]$inputTip.cleanupMode) 'winget-uninstall-if-new' 'InputTip cleanup mode changed'
+    }
+
+    Invoke-TestCase 'optional selection accepts names, IDs, all, and none' {
+        $items = @(Get-BootstrapOptionalItems (Join-Path $script:RepoRoot 'windows-bootstrap\packages'))
+        Assert-Test ($items.Count -gt 0) 'optional manifest is empty'
+        $byName = @(Resolve-BootstrapOptionalSelection @('Node.js LTS') $items $false $false)
+        Assert-Test ($byName.Count -eq 1 -and $byName[0].name -eq 'Node.js LTS') 'name selection failed'
+        $byId = @(Resolve-BootstrapOptionalSelection @('GitHub.cli') $items $false $false)
+        Assert-Test ($byId.Count -eq 1 -and $byId[0].name -eq 'GitHub CLI') 'WinGet ID selection failed'
+        $both = @(Resolve-BootstrapOptionalSelection @('Node.js LTS', 'GitHub.cli') $items $false $false)
+        Assert-Test ($both.Count -eq 2) 'multi selection failed'
+        $duplicate = @(Resolve-BootstrapOptionalSelection @('Node.js LTS', 'OpenJS.NodeJS.LTS') $items $false $false)
+        Assert-Test ($duplicate.Count -eq 1) 'duplicate selection was not collapsed'
+        $all = @(Resolve-BootstrapOptionalSelection @() $items $true $false)
+        Assert-Test ($all.Count -eq $items.Count) 'select-all did not return every item'
+        $none = @(Resolve-BootstrapOptionalSelection @() $items $false $true)
+        Assert-Test ($none.Count -eq 0) 'select-none returned items'
+        $keyword = @(Resolve-BootstrapOptionalSelection @('all') $items $false $false)
+        Assert-Test ($keyword.Count -eq $items.Count) 'all keyword ignored'
+        $empty = @(Resolve-BootstrapOptionalSelection @() $items $false $false)
+        Assert-Test ($empty.Count -eq 0) 'empty request must select nothing'
+        Test-Throws { Resolve-BootstrapOptionalSelection @('Nope') $items $false $false }
+        Test-Throws { Resolve-BootstrapOptionalSelection @() $items $true $true }
+    }
+
+    Invoke-TestCase 'optional selection filters the package plan and changes its hash' {
+        $dir = Join-Path $script:RepoRoot 'windows-bootstrap\packages'
+        $allOptional = @(Get-BootstrapOptionalItems $dir)
+        $selected = @(Resolve-BootstrapOptionalSelection @('GitHub.cli') $allOptional $false $false)
+        $selectedKeys = @($selected | ForEach-Object { Get-BootstrapPackageItemKey $_ })
+        $unselectedKeys = @($allOptional | ForEach-Object { Get-BootstrapPackageItemKey $_ } | Where-Object { $_ -notin $selectedKeys })
+        $builtIn = @(Get-BootstrapManifestItems $dir @('base.json', 'core.json', 'optional.json'))
+        $filtered = @($builtIn | Where-Object { (Get-BootstrapPackageItemKey $_) -notin $unselectedKeys })
+        Assert-Test ($filtered.Count -eq 10) 'filtered plan has an unexpected size'
+        Assert-Test (@($filtered | Where-Object { $_.name -eq 'GitHub CLI' }).Count -eq 1) 'selected item missing from plan'
+        Assert-Test (@($filtered | Where-Object { $_.name -eq 'Node.js LTS' }).Count -eq 0) 'unselected item remained in plan'
+        Assert-Test (@($filtered | Where-Object { $_.name -eq 'Git' }).Count -eq 1) 'base item was dropped by optional filtering'
+        $fullHash = (Get-BootstrapPackagePlan $builtIn @()).hash
+        $filteredHash = (Get-BootstrapPackagePlan $filtered @()).hash
+        Assert-Test ($fullHash -ne $filteredHash) 'optional filtering did not change the plan hash'
+    }
+
+    Invoke-TestCase 'optional uninstall is a separate operation' {
+        $scriptText = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'windows-bootstrap\install.ps1'))
+        Assert-Test ($scriptText -match 'if \(\$UninstallOptional\)') 'uninstall operation is not wired'
+        Assert-Test ($scriptText -match "\`$requested \+= 'UninstallOptional'") 'uninstall is not an exclusive operation'
+        Assert-Test (Test-BootstrapElevationRequired $false 'UninstallOptional' $false) 'uninstall must request elevation'
+        Assert-Test (-not (Test-BootstrapElevationRequired $true 'UninstallOptional' $false)) 'elevated uninstall requested elevation again'
+    }
+
+    Invoke-TestCase 'Node.js and GitHub CLI contracts use machine scope' {
+        $items = @(Get-BootstrapManifestItems (Join-Path $script:RepoRoot 'windows-bootstrap\packages') @('optional.json'))
+        foreach ($expected in @(
+            [pscustomobject]@{ Name = 'Node.js LTS'; Id = 'OpenJS.NodeJS.LTS' },
+            [pscustomobject]@{ Name = 'GitHub CLI'; Id = 'GitHub.cli' }
+        )) {
+            $item = @($items | Where-Object { [string](Get-BootstrapObjectProperty $_ 'wingetId') -eq $expected.Id })[0]
+            Assert-Test ($null -ne $item) "package missing: $($expected.Id)"
+            Assert-Equal ([string]$item.name) $expected.Name 'package name mismatch'
+            Assert-Equal ([string]$item.mode) 'winget' 'package must use WinGet'
+            Assert-Test ($item.silentInstallArgs -contains '--scope') 'machine package is missing --scope'
+            Assert-Test ($item.silentInstallArgs -contains 'machine') 'machine package is missing the machine scope value'
+            Assert-Test (-not (Test-BootstrapWinGetUserScope -InstallArguments @($item.silentInstallArgs))) 'machine package must not declare user scope'
+        }
     }
 
     Invoke-TestCase 'portable and executable location metadata are accepted' {
@@ -930,7 +1004,9 @@ try {
         try {
             function Get-BootstrapRegistryValue([string]$Path, [string]$Name) {
                 if ($Path -eq 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Fonts' -and $Name -eq 'JetBrainsMonoNerdFont-Regular') {
-                    return 'JetBrainsMonoNerdFont-Regular.ttf'
+                    # Per-user fonts are registered with an absolute path; a bare
+                    # filename leaves the font unloadable.
+                    return (Join-Path $fontRoot 'JetBrainsMonoNerdFont-Regular.ttf')
                 }
                 return $null
             }
@@ -1182,6 +1258,165 @@ try {
         Assert-Equal ([string](Read-BootstrapJson $context.StatePath).phase) 'initialized' 'fresh Verify changed installation phase'
     }
 
+    Invoke-TestCase 'Smart App Control detection maps documented registry states' {
+        $state = Get-BootstrapSmartAppControlState
+        Assert-Test ($state.PSObject.Properties['state'] -and $state.PSObject.Properties['value']) 'SAC state shape is incomplete'
+        Assert-Test ($state.state -in @('off', 'enforced', 'evaluation', 'unknown')) "unexpected SAC state: $($state.state)"
+        $scriptText = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'windows-bootstrap\lib\Bootstrap.Core.ps1'))
+        Assert-Test ($scriptText -match 'VerifiedAndReputablePolicyState') 'SAC registry value is not read'
+        Assert-Test ($scriptText -match "1 \{ 'enforced' \}" -and $scriptText -match "2 \{ 'evaluation' \}") 'SAC value mapping is incomplete'
+        Assert-Test ($scriptText -match 'CiTool\.exe') 'SAC policy refresh does not use CiTool'
+    }
+
+    Invoke-TestCase 'Smart App Control is only changed on explicit opt-in' {
+        $scriptText = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'windows-bootstrap\install.ps1'))
+        Assert-Test ($scriptText -match '\$DisableSmartAppControl') 'opt-in switch is missing'
+        $optIn = $scriptText.IndexOf('if ($DisableSmartAppControl)')
+        $guard = $scriptText.IndexOf("`$smartAppControl.state -in @('enforced', 'evaluation')")
+        Assert-Test ($optIn -ge 0 -and $guard -ge 0 -and $optIn -gt $guard) 'opt-in must be nested inside the enforced/evaluation guard'
+        $core = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'windows-bootstrap\lib\Bootstrap.Core.ps1'))
+        Assert-Test ($core -match 'previousValue') 'previous SAC value is not recorded for the report'
+        Assert-Test ($core -match "state -eq 'off'") 'already-off hosts must short-circuit'
+    }
+
+    Invoke-TestCase 'InputTip configuration rewrites only managed INI keys' {
+        $dir = Join-Path $script:TestRoot 'inputtip-ini'
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        $ini = Join-Path $dir 'config.ini'
+        [IO.File]::WriteAllText($ini, "[Settings]`r`nversion-exe=`"3.6.12`"`r`nlanguage=`"zh-CN`"`r`ncursorActive=`"0`"`r`n")
+        Set-BootstrapInputTipIniValue $ini 'cursorActive' '1'
+        $text = [IO.File]::ReadAllText($ini)
+        Assert-Test ($text -match 'cursorActive="1"') 'cursorActive was not enabled'
+        Assert-Test ($text -match 'language="zh-CN"') 'unrelated setting was dropped'
+        Assert-Test ($text -match 'version-exe="3.6.12"') 'version key was dropped'
+        Set-BootstrapInputTipIniValue $ini 'launchAtStartup' '2'
+        $text = [IO.File]::ReadAllText($ini)
+        Assert-Test ($text -match 'launchAtStartup="2"') 'missing key was not inserted'
+        Assert-Test (([regex]::Matches($text, 'cursorActive=')).Count -eq 1) 'key was duplicated'
+        $section = $text.IndexOf('[Settings]')
+        $startup = $text.IndexOf('launchAtStartup=')
+        Assert-Test ($startup -gt $section) 'inserted key landed outside [Settings]'
+    }
+
+    Invoke-TestCase 'InputTip startup clears a stale unpacked updater' {
+        $core = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'windows-bootstrap\lib\Bootstrap.Core.ps1'))
+        Assert-Test ($core -match 'abgox\.InputTip\.updater\.exe') 'stale updater path is not handled'
+        Assert-Test ($core -match 'updaterCleared') 'stale updater cleanup is not reported'
+        $cleanup = $core.IndexOf('updaterCleared = $stale')
+        $launch = $core.IndexOf('Start-Process -FilePath $exe')
+        Assert-Test ($cleanup -ge 0 -and $launch -gt $cleanup) 'updater cleanup must run before the process is started'
+        # A FileInstall failure exits almost immediately, so survival must be
+        # sampled over a window rather than checked once.
+        Assert-Test ($core -match 'for \(\$attempt = 0; \$attempt -lt 8') 'process survival is not sampled over a window'
+    }
+
+    Invoke-TestCase 'InputTip manifest declares cursor and startup intent' {
+        $items = @(Get-BootstrapManifestItems (Join-Path $script:RepoRoot 'windows-bootstrap\packages') @('optional.json'))
+        $inputTip = @($items | Where-Object { [string](Get-BootstrapObjectProperty $_ 'wingetId') -eq 'abgox.InputTip' })[0]
+        $config = Get-BootstrapObjectProperty $inputTip 'inputTipConfig'
+        Assert-Test ($null -ne $config) 'InputTip manifest has no configuration intent'
+        Assert-Test ([bool](Get-BootstrapObjectProperty $config 'cursorActive')) 'cursor styles are not requested'
+        Assert-Equal ([string](Get-BootstrapObjectProperty $config 'launchAtStartup')) 'startup-folder' 'startup mode changed'
+    }
+
+    Invoke-TestCase 'virtualization detection trusts a running hypervisor' {
+        # VirtualizationFirmwareEnabled flips to False once Hyper-V/VBS owns the
+        # CPU, so treating it alone as "enable VT-x in BIOS" rejects hosts where
+        # WSL already works. The check must consult HypervisorPresent and fall
+        # back to dism.exe when the DISM PowerShell module is broken.
+        $core = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'windows-bootstrap\lib\Bootstrap.Core.ps1'))
+        Assert-Test ($core -match 'HypervisorPresent') 'hypervisor presence is not consulted'
+        Assert-Test ($core -match 'if \(\$hypervisor\) \{ \$firmware = \$true \}') 'hypervisor does not override the firmware flag'
+        Assert-Test ($core -match 'dism\.exe') 'no fallback for a broken Get-WindowsOptionalFeature'
+        Assert-Test ($core -match 'VirtualMachinePlatform\\s\*\\\|') 'dism fallback does not parse the feature row'
+        $support = Test-BootstrapVirtualizationSupport
+        Assert-Test ($support.PSObject.Properties['ready'] -and $support.PSObject.Properties['firmwareVirtualization']) 'virtualization result shape is incomplete'
+        if ([bool](Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue).HypervisorPresent) {
+            Assert-Test ([bool]$support.firmwareVirtualization) 'hypervisor host reported firmware virtualization as unavailable'
+            Assert-Test ($null -eq (Get-BootstrapWslBlockerMessage $support)) 'working hypervisor host was reported as blocked'
+        }
+    }
+
+    Invoke-TestCase 'RIME installs ice, mint and moqi and omits -Profiles' {
+        $core = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'windows-bootstrap\lib\Bootstrap.Core.ps1'))
+        # `pwsh -File` binds only the first token of a multi-value parameter, and
+        # a comma-joined value fails the installer's ValidateSet, so the provider
+        # must rely on the script default (all three profiles).
+        Assert-Test ($core -notmatch "-Profiles','mint'") 'provider still hardcodes a single profile'
+        Assert-Test ($core -match "windows\\install\.ps1") 'RIME installer path changed'
+        $install = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'windows\install.ps1'))
+        Assert-Test ($install -match "\[string\[\]\]\`$Profiles = @\('ice', 'mint', 'moqi'\)") 'installer default is not all three profiles'
+        $items = @(Get-BootstrapManifestItems (Join-Path $script:RepoRoot 'windows-bootstrap\packages') @('core.json'))
+        $rime = @($items | Where-Object { $_.mode -eq 'rime' })[0]
+        Assert-Test (-not (@($rime.silentInstallArgs) -contains '-Profiles')) 'manifest must not pass a multi-value -Profiles'
+        Assert-Equal ([string]$rime.verification.expected) 'ice, mint and moqi completed (installer default), selector and RimeUserDir verified' 'verification expectation changed'
+    }
+
+    Invoke-TestCase 'execution policy repair uses CurrentUser scope only' {
+        $core = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'windows-bootstrap\lib\Bootstrap.Core.ps1'))
+        Assert-Test ($core -match "Microsoft\.PowerShell_7") 'PowerShell 7 policy key is not handled'
+        Assert-Test ($core -match "Value 'RemoteSigned'") 'RemoteSigned is not written'
+        Assert-Test ($core -notmatch "Set-ItemProperty[^\r\n]*Property 'ExecutionPolicy'[^\r\n]*Machine") 'installer must not write a machine policy'
+        Assert-Test ($core -match 'MachinePolicy|UserPolicy') 'GPO scopes are not documented as untouched'
+        Assert-Test (Test-BootstrapExecutionPolicyPermissive (Get-BootstrapPowerShellPolicyRegistryPath '5.1')) 'current policy does not read back as permissive'
+    }
+
+    Invoke-TestCase 'PowerShell profile block never fails on optional cosmetics' {
+        $template = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'windows-bootstrap\config\powershell\profile.ps1'))
+        Assert-Test ($template -match 'ContainsKey\(''PredictionSource''\)') 'PredictionSource is not feature-detected'
+        Assert-Test ($template -match '(?s)try \{.*Set-PSReadLineOption') 'PSReadLine calls are not guarded by try/catch'
+        # Windows PowerShell 5.1 ships a PSReadLine without -PredictionSource, and
+        # that binding error is not suppressible with -ErrorAction.
+        $firstLine = ($template -split "`r?`n")[0]
+        Assert-Equal $firstLine '#requires -Version 5.1' 'profile template must stay 5.1-compatible'
+    }
+
+
+    Invoke-TestCase 'Windows Terminal default profile targets PowerShell 7' {
+        $core = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'windows-bootstrap\lib\Bootstrap.Core.ps1'))
+        Assert-Test ($core -match 'defaultProfile') 'terminal default profile is not managed'
+        Assert-Test ($core -match 'pwsh\\\.exe') 'PowerShell 7 profile detection is missing'
+        Assert-Test ($core -match '574e775e-4f2a-5b96-ac1e-a2962a402336') 'PowerShell 7 profile GUID fallback is missing'
+        Assert-Test ($core -match 'Write-BootstrapTextAtomic') 'terminal settings are not written atomically'
+        Assert-Test ($core -match 'Get-BootstrapFileSha256') 'terminal settings change is not fingerprinted'
+    }
+
+    Invoke-TestCase 'Windows Terminal font is managed without corrupting other keys' {
+        $core = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'windows-bootstrap\lib\Bootstrap.Core.ps1'))
+        Assert-Test ($core -match 'Set-BootstrapWindowsTerminalTheme') 'terminal theme setter is missing'
+        Assert-Test ($core -match 'JetBrainsMono Nerd Font Mono') 'font face is not the installed Nerd Font'
+        Assert-Test ($core -match 'ConvertFrom-Json') 'resulting settings are not validated as JSON'
+        Assert-Test ($core -match 'terminalFont') 'font result is not reported'
+        Assert-Test ($core -match 'profiles\.list|profiles') 'profiles section is not preserved'
+    }
+
+
+    Invoke-TestCase 'Windows Terminal theme merges Catppuccin Mocha without dropping keys' {
+        $core = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'windows-bootstrap\lib\Bootstrap.Core.ps1'))
+        Assert-Test ($core -match 'Set-BootstrapWindowsTerminalTheme') 'terminal theme setter is missing'
+        Assert-Test ($core -match 'Catppuccin Mocha') 'purple scheme is not managed'
+        Assert-Test ($core -match '#1E1E2E') 'scheme background is missing'
+        Assert-Test ($core -match 'JetBrainsMono Nerd Font Mono') 'font face is not the reference config'
+        Assert-Test ($core -match 'ConvertFrom-Json') 'settings are not parsed before merging'
+        Assert-Test ($core -match 'already current') 'theme application is not idempotent'
+        Assert-Test ($core -notmatch 'Set-BootstrapWindowsTerminalFont') 'obsolete font-only setter still exists'
+    }
+
+
+    Invoke-TestCase 'WSL blocker explains disabled virtualization' {
+        $firmwareOff = Get-BootstrapWslBlockerMessage ([pscustomobject]@{ ready = $false; firmwareVirtualization = $false; virtualMachinePlatform = $true })
+        Assert-Test ($firmwareOff -match 'firmware virtualization') 'firmware blocker not reported'
+        Assert-Test ($firmwareOff -match 'BIOS') 'firmware blocker lacks an actionable remedy'
+        $featureOff = Get-BootstrapWslBlockerMessage ([pscustomobject]@{ ready = $false; firmwareVirtualization = $true; virtualMachinePlatform = $false })
+        Assert-Test ($featureOff -match 'VirtualMachinePlatform') 'feature blocker not reported'
+        $both = Get-BootstrapWslBlockerMessage ([pscustomobject]@{ ready = $false; firmwareVirtualization = $false; virtualMachinePlatform = $false })
+        Assert-Test ($both -match 'firmware virtualization' -and $both -match 'VirtualMachinePlatform') 'combined blocker incomplete'
+        $ready = Get-BootstrapWslBlockerMessage ([pscustomobject]@{ ready = $true; firmwareVirtualization = $true; virtualMachinePlatform = $true })
+        Assert-Test ($null -eq $ready) 'ready host reported as blocked'
+        $unknown = Get-BootstrapWslBlockerMessage ([pscustomobject]@{ ready = $true; firmwareVirtualization = $null; virtualMachinePlatform = $null })
+        Assert-Test ($null -eq $unknown) 'unknown host reported as blocked'
+    }
+
     Invoke-TestCase 'WSL verification handles no matching distro' {
         $getCommandBody = (Get-Command Get-BootstrapCommandPath -CommandType Function).ScriptBlock
         $externalBody = (Get-Command Invoke-BootstrapExternal -CommandType Function).ScriptBlock
@@ -1274,7 +1509,11 @@ try {
                     format = 1
                     root = $root
                     startedAt = $freshStarted.ToString('o')
-                    Results = @([ordered]@{ Profile = 'mint'; Status = 'completed' })
+                    Results = @(
+                        [ordered]@{ Profile = 'ice'; Status = 'completed' },
+                        [ordered]@{ Profile = 'mint'; Status = 'completed' },
+                        [ordered]@{ Profile = 'moqi'; Status = 'completed' }
+                    )
                 })
             $freshWrite = (Get-Item -LiteralPath $reportPath -Force).LastWriteTimeUtc
             $freshHash = Get-BootstrapFileSha256 $reportPath
@@ -1287,6 +1526,27 @@ try {
                     fresh = $true
                 } }
             Assert-Test (Test-BootstrapRimeCompletion $freshResult) 'fresh RIME report was rejected'
+
+            # A report missing one requested scheme is an incomplete run, not a success.
+            Write-BootstrapJson $reportPath ([ordered]@{
+                    format = 1
+                    root = $root
+                    startedAt = $freshStarted.ToString('o')
+                    Results = @(
+                        [ordered]@{ Profile = 'ice'; Status = 'completed' },
+                        [ordered]@{ Profile = 'mint'; Status = 'completed' }
+                    )
+                })
+            $partialHash = Get-BootstrapFileSha256 $reportPath
+            $partialResult = [pscustomobject]@{ details = [pscustomobject]@{
+                    root = $root
+                    reportSha256 = $partialHash
+                    invocationStartedAtUtc = $freshStarted.ToString('o')
+                    reportWriteTimeUtc = (Get-Item -LiteralPath $reportPath -Force).LastWriteTimeUtc.ToString('o')
+                    reportStartedAtUtc = $freshStarted.ToString('o')
+                    fresh = $true
+                } }
+            Assert-Test (-not (Test-BootstrapRimeCompletion $partialResult)) 'report with a missing scheme was accepted'
         } finally {
             $env:LOCALAPPDATA = $previousLocalAppData
         }

@@ -211,19 +211,64 @@ try {
         $patch = [IO.File]::ReadAllText((Join-Path $dir 'default.custom.yaml'))
         Assert ($patch -match 'schema: moqi_wan_flypymo' -and $patch -match 'schema: moqi_single_xh') 'schemas missing'
         Assert ([IO.File]::ReadAllText((Join-Path $dir 'moqi.yaml')) -eq 'native algebra') 'upstream changed'
-        Assert ([IO.File]::ReadAllText((Join-Path $dir 'weasel.custom.yaml')) -match 'inline_preedit.+false') 'UI patch missing'
+        $ui = [IO.File]::ReadAllText((Join-Path $dir 'weasel.custom.yaml'))
+        Assert ($ui -match 'style/horizontal.+true') 'horizontal candidate list missing'
+        Assert ($ui -match 'style/font_face') 'Windows-safe font fallback missing'
+        Assert ($ui -notmatch 'SF Pro|Noto Color Emoji') 'missing upstream fonts are still referenced'
+        Assert ($ui -notmatch 'color_scheme|font_point') 'layout patch must not override colors or sizes'
         $defaultBefore = [IO.File]::ReadAllText((Join-Path $dir 'default.custom.yaml'))
-        $weaselBefore = [IO.File]::ReadAllText((Join-Path $dir 'weasel.custom.yaml'))
+        $uiBefore = [IO.File]::ReadAllText((Join-Path $dir 'weasel.custom.yaml'))
         Write-RimePatches $dir @('ice')
         Assert ([IO.File]::ReadAllText((Join-Path $dir 'default.custom.yaml')) -eq $defaultBefore) 'default custom overwritten'
-        Assert ([IO.File]::ReadAllText((Join-Path $dir 'weasel.custom.yaml')) -eq $weaselBefore) 'weasel custom overwritten'
+        Assert ([IO.File]::ReadAllText((Join-Path $dir 'weasel.custom.yaml')) -eq $uiBefore) 'layout patch rewritten on rerun'
         $partial = Join-Path $temp 'partial-profile'; [IO.Directory]::CreateDirectory($partial) | Out-Null
         [IO.File]::WriteAllText((Join-Path $partial 'default.custom.yaml'), 'user-owned')
         $patchResult = Write-RimePatches $partial @('mint')
         Assert ([IO.File]::ReadAllText((Join-Path $partial 'default.custom.yaml')) -eq 'user-owned') 'partial custom overwritten'
-        Assert (Test-Path (Join-Path $partial 'weasel.custom.yaml')) 'missing generated UI patch'
         Assert ($patchResult.Conflicts -contains 'default.custom.yaml') 'preserved default customization conflict not reported'
-        Assert ([IO.File]::ReadAllText((Join-Path $partial 'weasel.custom.yaml')) -match 'generator: "Weasel::UIStyleSettings"') 'official UI generator missing'
+    }
+    Case 'installer schema change upgrades its own patch instead of conflicting' {
+        $dir = Join-Path $temp 'schema-upgrade'; [IO.Directory]::CreateDirectory($dir) | Out-Null
+        [IO.File]::WriteAllText((Join-Path $dir 'default.custom.yaml'), (Get-RimeSchemaListPatchContent @('rime_mint_flypy')))
+        $result = Write-RimePatches $dir @('double_pinyin_flypy')
+        $actual = [IO.File]::ReadAllText((Join-Path $dir 'default.custom.yaml'))
+        Assert ($actual -match 'schema: double_pinyin_flypy') 'schema list not upgraded'
+        Assert ($actual -notmatch 'rime_mint_flypy') 'old schema retained'
+        Assert ($result.Updated -contains 'default.custom.yaml') 'schema upgrade not reported'
+        Assert (@($result.Conflicts).Count -eq 0) 'own schema patch reported as user conflict'
+        $userDir = Join-Path $temp 'schema-user-edit'; [IO.Directory]::CreateDirectory($userDir) | Out-Null
+        $userText = "patch:`n  schema_list:`n    - schema: terra_pinyin`n"
+        [IO.File]::WriteAllText((Join-Path $userDir 'default.custom.yaml'), $userText)
+        $userResult = Write-RimePatches $userDir @('double_pinyin_flypy')
+        Assert ([IO.File]::ReadAllText((Join-Path $userDir 'default.custom.yaml')) -eq $userText) 'user schema list overwritten'
+        Assert ($userResult.Conflicts -contains 'default.custom.yaml') 'user schema list conflict not reported'
+    }
+    Case 'legacy generated style override is replaced but user styling survives' {
+        $legacy = Join-Path $temp 'legacy-ui'; [IO.Directory]::CreateDirectory($legacy) | Out-Null
+        [IO.File]::WriteAllText((Join-Path $legacy 'weasel.custom.yaml'), (Get-RimeLegacyUiPatchContent))
+        $result = Write-RimePatches $legacy @('mint')
+        Assert ($result.Removed -contains 'weasel.custom.yaml') 'legacy removal not reported'
+        Assert ((Test-RimeSameGeneratedText (Join-Path $legacy 'weasel.custom.yaml') (Get-RimeUiLayoutPatchContent))) 'legacy override not replaced by the layout patch'
+        $owned = Join-Path $temp 'user-ui'; [IO.Directory]::CreateDirectory($owned) | Out-Null
+        [IO.File]::WriteAllText((Join-Path $owned 'weasel.custom.yaml'), "patch:`n  `"style/font_point`": 18`n")
+        $ownedResult = Write-RimePatches $owned @('mint')
+        Assert ([IO.File]::ReadAllText((Join-Path $owned 'weasel.custom.yaml')) -match 'font_point') 'user styling was removed'
+        Assert ($ownedResult.Conflicts -contains 'weasel.custom.yaml') 'user styling conflict not reported'
+        $crlf = Join-Path $temp 'crlf-ui'; [IO.Directory]::CreateDirectory($crlf) | Out-Null
+        $legacyText = (Get-RimeLegacyUiPatchContent) -replace "`n", "`r`n"
+        [IO.File]::WriteAllText((Join-Path $crlf 'weasel.custom.yaml'), $legacyText)
+        Write-RimePatches $crlf @('mint') | Out-Null
+        Assert ((Test-RimeSameGeneratedText (Join-Path $crlf 'weasel.custom.yaml') (Get-RimeUiLayoutPatchContent))) 'CRLF legacy override was kept'
+        $previousLayout = Join-Path $temp 'previous-layout'; [IO.Directory]::CreateDirectory($previousLayout) | Out-Null
+        [IO.File]::WriteAllText((Join-Path $previousLayout 'weasel.custom.yaml'), @(Get-RimeLegacyUiLayoutPatchContents)[0])
+        $upgrade = Write-RimePatches $previousLayout @('mint')
+        Assert (@($upgrade.Conflicts).Count -eq 0) 'installer-owned previous layout patch was reported as a user conflict'
+        Assert ((Test-RimeSameGeneratedText (Join-Path $previousLayout 'weasel.custom.yaml') (Get-RimeUiLayoutPatchContent))) 'previous layout patch was not upgraded'
+        $empty = Join-Path $temp 'empty-ui'; [IO.Directory]::CreateDirectory($empty) | Out-Null
+        [IO.File]::WriteAllText((Join-Path $empty 'weasel.custom.yaml'), '')
+        $emptyResult = Write-RimePatches $empty @('mint')
+        Assert ($emptyResult.Removed -contains 'weasel.custom.yaml') 'empty leftover removal not reported'
+        Assert (Test-Path (Join-Path $empty 'weasel.custom.yaml')) 'layout patch missing after empty cleanup'
     }
     Case 'text export creates review copy without changing target or copying databases' {
         $from = Join-Path $temp 'export-source'; $review = Join-Path $temp 'review'
@@ -242,7 +287,10 @@ try {
         Assert ($full.MoqiDictionary -eq 'moqi_wan.extended') 'Full dictionary wrong'
         Assert ($lite.Schemas[0] -eq 'moqi_wan_flypymo' -and $lite.Schemas[1] -eq 'moqi_single_xh') 'Moqi schemas wrong'
         Assert ((Get-RimeProfileDefinition 'ice' $false).Schemas[0] -eq 'rime_ice') 'Ice schema wrong'
-        Assert ((Get-RimeProfileDefinition 'mint' $false).Dictionaries[0] -eq 'rime_mint') 'Mint dictionary artifact wrong'
+        $mint = Get-RimeProfileDefinition 'mint' $false
+        Assert ($mint.Schemas.Count -eq 1 -and $mint.Schemas[0] -eq 'double_pinyin_flypy') 'Mint must default to pure Xiaohe double pinyin'
+        Assert ($mint.PrismArtifacts[0] -eq 'double_pinyin_flypy') 'Mint prism artifact wrong'
+        Assert ($mint.Dictionaries[0] -eq 'rime_mint') 'Mint dictionary artifact wrong'
         Assert ($lite.Dictionaries -contains 'moqi_wan.lite' -and $lite.Dictionaries -contains 'moqi_single') 'Moqi Lite dictionary artifacts wrong'
         Assert ($full.Dictionaries -contains 'moqi_wan.extended' -and $full.Dictionaries -contains 'moqi_single') 'Moqi Full dictionary artifacts wrong'
         Throws { Get-RimeProfileDefinition 'other' $false } 'Unknown profile'
@@ -464,7 +512,7 @@ try {
         $lite = @(Get-RimeProfileSourcePatterns 'moqi' $false)
         $full = @(Get-RimeProfileSourcePatterns 'moqi' $true)
         Assert (-not ($ice -match '(^|/)build|userdb')) 'Ice includes generated state'
-        Assert ($mint -contains 'rime_mint_flypy.schema.yaml') 'Mint schema missing'
+        Assert ($mint -contains 'double_pinyin_flypy.schema.yaml') 'Mint pure flypy schema missing'
         Assert ($lite -contains 'moqi_wan_flypymo.schema.yaml') 'Moqi Lite schema missing'
         Assert (-not ($lite -match '^cn_dicts_cell/')) 'Moqi Lite includes cell dictionaries'
         Assert ($lite -contains 'custom_phrase/**/*') 'Moqi Lite phrase defaults missing'
@@ -917,11 +965,14 @@ try {
         $profile = Join-Path $temp 'artifact-profile'; [IO.Directory]::CreateDirectory((Join-Path $profile 'build')) | Out-Null
         $definition = Get-RimeProfileDefinition 'mint' $false
         $before = Get-RimeBuildSnapshot $profile
-        [IO.File]::WriteAllText((Join-Path $profile 'build/rime_mint_flypy.prism.bin'), 'fresh')
+        foreach ($artifact in @($definition.Schemas)) {
+            [IO.File]::WriteAllText((Join-Path $profile "build/$artifact.prism.bin"), 'fresh')
+        }
         [IO.File]::WriteAllText((Join-Path $profile 'build/rime_mint.table.bin'), 'fresh')
         $started = [DateTime]::UtcNow.AddSeconds(-2)
         Assert (Test-RimeBuildArtifacts $profile $definition.Schemas $definition.Dictionaries $before $started) 'fresh schema and dictionary artifacts rejected'
-        Assert (-not (Test-Path (Join-Path $profile 'build/rime_mint_flypy.table.bin'))) 'test created invalid schema-named table artifact'
+        $firstSchema = [string]@($definition.Schemas)[0]
+        Assert (-not (Test-Path (Join-Path $profile "build/$firstSchema.table.bin"))) 'test created invalid schema-named table artifact'
         Remove-Item -LiteralPath (Join-Path $profile 'build/rime_mint.table.bin')
         Throws { Assert-RimeBuildArtifacts $profile $definition.Schemas $definition.Dictionaries $before $started } 'artifacts'
     }
@@ -1898,10 +1949,10 @@ try {
         $english = Join-Path $repo 'windows/README.md'; $chinese = Join-Path $repo 'windows/README.zh-CN.md'
         Assert (Test-Path -LiteralPath $english -PathType Leaf) 'English Windows RIME guide missing'
         Assert (Test-Path -LiteralPath $chinese -PathType Leaf) 'Chinese Windows RIME guide missing'
-        $englishText = [IO.File]::ReadAllText($english)
-        $chineseText = [IO.File]::ReadAllText($chinese)
-        $planText = [IO.File]::ReadAllText((Join-Path $repo 'docs/windows-rime-plan.md'))
-        $architectureText = [IO.File]::ReadAllText((Join-Path $repo 'docs/architecture.md'))
+        $englishText = ([IO.File]::ReadAllText($english)) -replace "`r`n", "`n"
+        $chineseText = ([IO.File]::ReadAllText($chinese)) -replace "`r`n", "`n"
+        $planText = ([IO.File]::ReadAllText((Join-Path $repo 'docs/windows-rime-plan.md'))) -replace "`r`n", "`n"
+        $architectureText = ([IO.File]::ReadAllText((Join-Path $repo 'docs/architecture.md'))) -replace "`r`n", "`n"
         Assert ($englishText -match 'PowerShell 7 x64' -and $chineseText -match 'PowerShell 7 x64') 'Windows RIME guides omit PowerShell 7 x64 contract'
         Assert ($englishText.Contains('../docs/architecture.md#native-windows-acceptance')) 'English native acceptance link is not repo-relative'
         Assert ($planText -match 'PowerShell 7 x64' -and $planText -match 'unsupported') 'Windows implementation plan omits the current PowerShell contract'

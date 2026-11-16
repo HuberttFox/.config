@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
@@ -932,7 +932,7 @@ function New-BootstrapContext(
     [string]$StateRoot,
     [string]$SelectedProfile,
     [bool]$DryRun,
-    [ValidateSet('Run', 'Resume', 'Verify', 'Report', 'Cleanup')]
+    [ValidateSet('Run', 'Resume', 'Verify', 'Report', 'Cleanup', 'UninstallOptional')]
     [string]$Operation,
     [string]$RepoRoot,
     [switch]$Force,
@@ -1192,7 +1192,7 @@ function Get-BootstrapTokenIntegritySid {
 
 function Test-BootstrapElevationRequired([bool]$IsAdministrator, [string]$Operation, [bool]$NoElevate) {
     if ($IsAdministrator -or $NoElevate) { return $false }
-    return [string]$Operation -in @('Run', 'Resume', 'Verify', 'Cleanup')
+    return [string]$Operation -in @('Run', 'Resume', 'Verify', 'Cleanup', 'UninstallOptional')
 }
 
 function Get-BootstrapElevatedChildParameters($BoundParameters, [string]$SnapshotPath = '', [string]$ApprovedPlan = '') {
@@ -1219,9 +1219,16 @@ function Get-BootstrapElevatedArguments([string]$ScriptPath, $BoundParameters) {
             if ($value.IsPresent) { $arguments += ('-{0}' -f $name) }
             continue
         }
-        if ($null -eq $value -or [string]::IsNullOrWhiteSpace([string]$value)) { continue }
-        $arguments += ('-{0}' -f $name)
-        $arguments += ('"{0}"' -f ([string]$value -replace '"', '\"'))
+        # Array parameters must become repeated tokens; stringifying them would
+        # collapse "a b" into one quoted argument and change the child's values.
+        $elements = @($value)
+        if ($elements.Count -eq 0) { continue }
+        $emitted = $false
+        foreach ($element in $elements) {
+            if ($null -eq $element -or [string]::IsNullOrWhiteSpace([string]$element)) { continue }
+            if (-not $emitted) { $arguments += ('-{0}' -f $name); $emitted = $true }
+            $arguments += ('"{0}"' -f ([string]$element -replace '"', '\"'))
+        }
     }
     return $arguments
 }
@@ -1609,6 +1616,116 @@ function Assert-BootstrapAllowedObjectFields($Object, [string[]]$Allowed, [strin
     if ($unexpected.Count -gt 0) {
         throw "$Description has unsupported field(s): $($unexpected -join ', ')"
     }
+}
+
+function Get-BootstrapInputTipExecutable([string]$WingetId = 'abgox.InputTip') {
+    # Portable WinGet packages land under Packages\<id>_<source>\; locate the
+    # single exe instead of hard-coding the source suffix.
+    $packages = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages'
+    if (-not (Test-Path -LiteralPath $packages)) { return '' }
+    $directory = @(Get-ChildItem -LiteralPath $packages -Directory -Filter "$WingetId`_*" -ErrorAction SilentlyContinue | Select-Object -First 1)
+    if ($directory.Count -eq 0) { return '' }
+    $exe = Join-Path $directory[0].FullName 'InputTip.exe'
+    if (Test-Path -LiteralPath $exe -PathType Leaf) { return $exe }
+    return ''
+}
+
+function Set-BootstrapInputTipIniValue([string]$Path, [string]$Key, [string]$Value) {
+    # config.ini is a flat [Settings] file with quoted values. Rewrite only the
+    # requested key so unrelated user settings survive.
+    $quoted = '"{0}"' -f $Value
+    $lines = New-Object Collections.Generic.List[string]
+    if (Test-Path -LiteralPath $Path -PathType Leaf) {
+        foreach ($line in [IO.File]::ReadAllLines($Path)) { [void]$lines.Add($line) }
+    } else {
+        [void]$lines.Add('[Settings]')
+    }
+    $replaced = $false
+    for ($index = 0; $index -lt $lines.Count; $index++) {
+        if ($lines[$index] -match "^\s*$([regex]::Escape($Key))\s*=") {
+            $lines[$index] = "$Key=$quoted"
+            $replaced = $true
+        }
+    }
+    if (-not $replaced) {
+        $section = $lines.IndexOf('[Settings]')
+        if ($section -lt 0) { [void]$lines.Insert(0, '[Settings]'); $section = 0 }
+        [void]$lines.Insert($section + 1, "$Key=$quoted")
+    }
+    Ensure-BootstrapPlainDirectory (Split-Path -Parent $Path) | Out-Null
+    [IO.File]::WriteAllText($Path, (($lines -join "`r`n") + "`r`n"), (New-Object Text.UTF8Encoding($false)))
+}
+
+function Install-BootstrapInputTipStartupShortcut([string]$Executable) {
+    $startup = [Environment]::GetFolderPath('Startup')
+    if ([string]::IsNullOrWhiteSpace($startup)) { throw 'Startup folder is unavailable' }
+    $link = Join-Path $startup 'abgox.InputTip.lnk'
+    $shell = New-Object -ComObject WScript.Shell
+    $shortcut = $shell.CreateShortcut($link)
+    $shortcut.TargetPath = $Executable
+    $shortcut.WorkingDirectory = Split-Path -Parent $Executable
+    $shortcut.WindowStyle = 7
+    $shortcut.Description = 'InputTip'
+    $shortcut.Save()
+    if (-not (Test-Path -LiteralPath $link -PathType Leaf)) { throw "InputTip startup shortcut was not created: $link" }
+    return $link
+}
+
+function Set-BootstrapInputTipConfiguration($Context, $Item) {
+    # InputTip stores cursorActive and launchAtStartup in data/config.ini next to
+    # the portable exe, and applies cursor styles through SetSystemCursor rather
+    # than the Cursors registry key. The app rewrites the file on exit, so it is
+    # stopped first and restarted afterwards.
+    $config = Get-BootstrapObjectProperty $Item 'inputTipConfig'
+    if ($null -eq $config) { return [pscustomobject]@{ status = 'skipped'; message = 'No InputTip configuration requested'; details = $null } }
+    if ($Context.DryRun) {
+        return [pscustomobject]@{ status = 'skipped'; message = 'Dry run: InputTip configuration not applied'; details = $null }
+    }
+    $exe = Get-BootstrapInputTipExecutable
+    if ([string]::IsNullOrWhiteSpace($exe)) {
+        return [pscustomobject]@{ status = 'manual_required'; message = 'InputTip.exe was not found in the WinGet package directory'; details = $null }
+    }
+    $directory = Split-Path -Parent $exe
+    $ini = Join-Path (Join-Path $directory 'data') 'config.ini'
+    $evidence = [ordered]@{ executable = $exe; config = $ini; startup = $null }
+    foreach ($process in @(Get-Process -Name 'InputTip' -ErrorAction SilentlyContinue)) {
+        try { $process | Stop-Process -Force -ErrorAction Stop } catch { }
+    }
+    Start-Sleep -Milliseconds 400
+    # InputTip unpacks its updater into %TEMP% on every start with FileInstall's
+    # overwrite flag. A leftover copy from an aborted run makes that call fail
+    # during startup, which kills the process before any cursor work happens.
+    $updater = Join-Path $env:TEMP 'abgox.InputTip.updater.exe'
+    foreach ($stale in @($updater, "$updater.tmp")) {
+        if (Test-Path -LiteralPath $stale) {
+            try { Remove-Item -LiteralPath $stale -Force -ErrorAction Stop; $evidence.updaterCleared = $stale } catch { }
+        }
+    }
+    $cursorActive = Get-BootstrapObjectProperty $config 'cursorActive'
+    if ($null -ne $cursorActive -and [bool]$cursorActive) {
+        Set-BootstrapInputTipIniValue $ini 'cursorActive' '1'
+        $evidence.cursorActive = '1'
+    }
+    $startupMode = [string](Get-BootstrapObjectProperty $config 'launchAtStartup')
+    if ($startupMode -eq 'startup-folder') {
+        Set-BootstrapInputTipIniValue $ini 'launchAtStartup' '2'
+        $evidence.startup = Install-BootstrapInputTipStartupShortcut $exe
+    }
+    # Start, then give the unpack and update check time to finish: a FileInstall
+    # failure exits within the first second, so a short stable-run window is
+    # enough to prove the process survived startup.
+    Start-Process -FilePath $exe -WorkingDirectory $directory -ErrorAction Stop | Out-Null
+    $running = $false
+    for ($attempt = 0; $attempt -lt 8; $attempt++) {
+        Start-Sleep -Milliseconds 500
+        if (@(Get-Process -Name 'InputTip' -ErrorAction SilentlyContinue).Count -eq 0) { $running = $false; break }
+        $running = $true
+    }
+    $evidence.running = $running
+    if (-not $running) {
+        return [pscustomobject]@{ status = 'manual_required'; message = 'InputTip configuration was written but the process did not stay running'; details = [pscustomobject]$evidence }
+    }
+    return [pscustomobject]@{ status = 'completed'; message = 'InputTip cursor styles and startup enabled'; details = [pscustomobject]$evidence }
 }
 
 function Get-BootstrapItemProvider($Item) {
@@ -2174,6 +2291,120 @@ function Get-BootstrapManifestItems([string]$ManifestDirectory, [string[]]$Files
     return $items
 }
 
+function Get-BootstrapOptionalItems([string]$ManifestDirectory) {
+    return @(Get-BootstrapManifestItems $ManifestDirectory @('optional.json'))
+}
+
+function Resolve-BootstrapOptionalSelection([string[]]$Requested, $Items, [bool]$SelectAll, [bool]$SelectNone) {
+    # Selection accepts item names or WinGet IDs, case-insensitively. An empty
+    # request means "no explicit selection" and is distinct from the keywords.
+    $all = @($Items | Where-Object { $null -ne $_ })
+    if ($SelectAll -and $SelectNone) { throw 'Choose either -SelectAll or -SelectNone, not both' }
+    if ($SelectAll) { return @($all) }
+    if ($SelectNone) { return @() }
+    $tokens = @($Requested |
+        Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } |
+        ForEach-Object { ([string]$_) -split ',' } |
+        ForEach-Object { $_.Trim() } |
+        Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    if ($tokens.Count -eq 0) { return @() }
+    $selected = New-Object Collections.Generic.List[object]
+    foreach ($token in $tokens) {
+        if ($token -in @('all', '*')) { return @($all) }
+        if ($token -in @('none', '-')) { return @() }
+        $match = @($all | Where-Object {
+            [string](Get-BootstrapObjectProperty $_ 'name') -ieq $token -or
+            [string](Get-BootstrapObjectProperty $_ 'wingetId') -ieq $token
+        })
+        if ($match.Count -eq 0) { throw "Unknown optional package selection: $token" }
+        if ($match.Count -gt 1) { throw "Ambiguous optional package selection: $token" }
+        if (-not ($selected | Where-Object { (Get-BootstrapPackageItemKey $_) -eq (Get-BootstrapPackageItemKey $match[0]) })) {
+            [void]$selected.Add($match[0])
+        }
+    }
+    return $selected.ToArray()
+}
+
+function Show-BootstrapOptionalSelectionMenu($Items) {
+    # Interactive fallback only. Redirected input returns the default (nothing
+    # selected) so an unattended run never blocks waiting for a keypress.
+    $all = @($Items)
+    if ($all.Count -eq 0) { return @() }
+    if ([Console]::IsInputRedirected) { return @() }
+    Write-Host ''
+    Write-Host 'Optional packages:'
+    for ($index = 0; $index -lt $all.Count; $index++) {
+        $item = $all[$index]
+        $id = [string](Get-BootstrapObjectProperty $item 'wingetId')
+        $label = if ([string]::IsNullOrWhiteSpace($id)) { [string]$item.name } else { '{0} ({1})' -f $item.name, $id }
+        Write-Host ("  [{0,2}] {1}" -f ($index + 1), $label)
+    }
+    Write-Host ''
+    Write-Host 'Enter numbers separated by commas, "all", or press Enter for none.'
+    $answer = Read-Host 'Selection'
+    if ([string]::IsNullOrWhiteSpace($answer)) { return @() }
+    if ($answer.Trim() -in @('all', 'a', '*')) { return @($all) }
+    $chosen = New-Object Collections.Generic.List[object]
+    foreach ($piece in @($answer -split '[,\s]+' | Where-Object { $_ })) {
+        $number = 0
+        if (-not [int]::TryParse($piece, [ref]$number)) { throw "Invalid optional selection entry: $piece" }
+        if ($number -lt 1 -or $number -gt $all.Count) { throw "Optional selection out of range: $piece" }
+        $item = $all[$number - 1]
+        if (-not ($chosen | Where-Object { (Get-BootstrapPackageItemKey $_) -eq (Get-BootstrapPackageItemKey $item) })) {
+            [void]$chosen.Add($item)
+        }
+    }
+    return $chosen.ToArray()
+}
+
+function Invoke-BootstrapWingetUninstall($Context, $Item, [string]$Winget) {
+    $wingetId = [string](Get-BootstrapObjectProperty $Item 'wingetId')
+    if ([string]::IsNullOrWhiteSpace($wingetId)) {
+        return [pscustomobject]@{ status = 'manual_required'; message = 'WinGet package ID is missing'; details = $Item }
+    }
+    if ($Context.DryRun) {
+        return [pscustomobject]@{ status = 'skipped'; message = 'Dry run: WinGet uninstall not executed'; details = @{ id = $wingetId; dryRun = $true } }
+    }
+    if ($null -eq $Winget) {
+        return [pscustomobject]@{ status = 'failed_uncleaned'; message = 'winget.exe is unavailable'; details = $Item }
+    }
+    if (-not (Test-BootstrapWingetInstalled $Winget $wingetId)) {
+        return [pscustomobject]@{ status = 'skipped'; message = 'Package is not installed'; details = @{ id = $wingetId } }
+    }
+    $itemContext = Get-BootstrapItemExecutionContext $Item
+    if ($itemContext -eq 'user' -and (Test-BootstrapAdministrator)) {
+        # User-scope WinGet registrations live in the user's own index. An
+        # elevated token resolves a different WinGet context and fails with an
+        # APPINSTALLER_CLI_ERROR_* code even though the package is installed.
+        return [pscustomobject]@{
+            status = 'manual_required'
+            message = "User-scoped package must be uninstalled from a normal-user terminal: winget uninstall --id $wingetId --exact --scope user"
+            details = @{ id = $wingetId; executionContext = $itemContext }
+        }
+    }
+    $uninstall = Get-BootstrapObjectProperty $Item 'uninstallCommand'
+    $arguments = @()
+    $type = if ($null -ne $uninstall) { [string](Get-BootstrapObjectProperty $uninstall 'type') } else { 'winget' }
+    if ($type -eq 'winget' -or [string]::IsNullOrWhiteSpace($type)) {
+        foreach ($argument in @(Get-BootstrapObjectProperty $uninstall 'args')) {
+            if (-not [string]::IsNullOrWhiteSpace([string]$argument)) {
+                $arguments += ([string]$argument -replace '\{wingetId\}', $wingetId)
+            }
+        }
+        if ($arguments.Count -eq 0) {
+            $arguments = @('uninstall', '--id', $wingetId, '--exact', '--silent', '--accept-source-agreements', '--disable-interactivity')
+        }
+    } else {
+        return [pscustomobject]@{ status = 'manual_required'; message = "Uninstall contract '$type' is not automated"; details = @{ id = $wingetId } }
+    }
+    $result = Invoke-BootstrapExternal $Winget $arguments -TimeoutSeconds 300 -LogPath $Context.LogPath
+    Write-BootstrapLog $Context ("winget uninstall ${wingetId}: $($result.Output)")
+    if ($result.ExitCode -eq 0 -and -not (Test-BootstrapWingetInstalled $Winget $wingetId)) {
+        return [pscustomobject]@{ status = 'completed'; message = 'Uninstalled and verified'; details = @{ id = $wingetId; output = $result.Output } }
+    }
+    return [pscustomobject]@{ status = 'failed_uncleaned'; message = "WinGet uninstall failed (exit $($result.ExitCode))"; details = @{ id = $wingetId; output = $result.Output; executionContext = $context } }
+}
+
 function Test-BootstrapWingetListOutput([string]$Output, [string]$Id) {
     if ([string]::IsNullOrWhiteSpace($Output) -or [string]::IsNullOrWhiteSpace($Id)) { return $false }
     $pattern = '(^|\s)' + [regex]::Escape($Id) + '(\s|$)'
@@ -2218,7 +2449,18 @@ function Invoke-BootstrapWingetInstall($Context, $Item, [string]$Winget) {
     }
     $before = Test-BootstrapWingetInstalled $Winget ([string]$Item.wingetId)
     if ($before) {
-        return [pscustomobject]@{ status = 'completed'; message = 'Already installed'; details = @{ id = $Item.wingetId; before = $true; installed = $false } }
+        $already = [pscustomobject]@{ status = 'completed'; message = 'Already installed'; details = @{ id = $Item.wingetId; before = $true; installed = $false } }
+        # A portable app that is already present still needs its managed
+        # configuration applied, otherwise a rerun silently leaves it disabled.
+        if ($null -ne (Get-BootstrapObjectProperty $Item 'inputTipConfig')) {
+            $configured = Set-BootstrapInputTipConfiguration $Context $Item
+            $already.details = @{ id = $Item.wingetId; before = $true; installed = $false; configuration = $configured }
+            if ([string]$configured.status -ne 'completed') {
+                return [pscustomobject]@{ status = [string]$configured.status; message = [string]$configured.message; details = $configured.details }
+            }
+            $already.message = 'Already installed; configuration applied'
+        }
+        return $already
     }
     $args = @('install', '--id', [string]$Item.wingetId, '--exact', '--source', (Get-BootstrapWingetSource $Item))
     foreach ($argument in @($Item.silentInstallArgs)) {
@@ -2238,6 +2480,13 @@ function Invoke-BootstrapWingetInstall($Context, $Item, [string]$Winget) {
             $details.attemptedLocation = $requestedLocation
             $actualLocation = Get-BootstrapInstalledLocation $Item $requestedLocation
             if (-not [string]::IsNullOrWhiteSpace($actualLocation)) { $details.actualLocation = $actualLocation }
+        }
+        if ($null -ne (Get-BootstrapObjectProperty $Item 'inputTipConfig')) {
+            $configured = Set-BootstrapInputTipConfiguration $Context $Item
+            $details.configuration = $configured
+            if ([string]$configured.status -ne 'completed') {
+                return [pscustomobject]@{ status = [string]$configured.status; message = [string]$configured.message; details = $details }
+            }
         }
         return [pscustomobject]@{ status = 'completed'; message = 'Installed and verified'; details = $details }
     }
@@ -2311,6 +2560,62 @@ function Backup-BootstrapFile($Context, [string]$Path) {
     $Context.State.backups = @($Context.State.backups) + $entry
     Save-BootstrapContext $Context
     return $destination
+}
+
+function Get-BootstrapSmartAppControlState {
+    # VerifiedAndReputablePolicyState: 0 = off, 1 = enforce, 2 = evaluation.
+    # Microsoft documents this value plus `CiTool -r` as the supported way to
+    # change Smart App Control outside the Settings UI.
+    $path = 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy'
+    try {
+        if (-not (Test-Path -LiteralPath $path)) { return [pscustomobject]@{ present = $false; value = $null; state = 'unknown' } }
+        $property = (Get-ItemProperty -Path $path -ErrorAction Stop).PSObject.Properties['VerifiedAndReputablePolicyState']
+        if ($null -eq $property) { return [pscustomobject]@{ present = $false; value = $null; state = 'unknown' } }
+        $value = [int]$property.Value
+        $state = switch ($value) { 0 { 'off' } 1 { 'enforced' } 2 { 'evaluation' } default { 'unknown' } }
+        return [pscustomobject]@{ present = $true; value = $value; state = $state }
+    } catch {
+        return [pscustomobject]@{ present = $false; value = $null; state = 'unknown' }
+    }
+}
+
+function Disable-BootstrapSmartAppControl($Context) {
+    if ($Context.DryRun) {
+        return [pscustomobject]@{ status = 'skipped'; message = 'Dry run: Smart App Control not changed'; details = $null }
+    }
+    $path = 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy'
+    $before = Get-BootstrapSmartAppControlState
+    if (-not $before.present) {
+        return [pscustomobject]@{ status = 'skipped'; message = 'Smart App Control state is unavailable'; details = $before }
+    }
+    if ($before.state -eq 'off') {
+        return [pscustomobject]@{ status = 'completed'; message = 'Smart App Control is already off'; details = $before }
+    }
+    if (-not (Test-BootstrapAdministrator)) {
+        return [pscustomobject]@{ status = 'manual_required'; message = 'Disabling Smart App Control requires administrator rights'; details = $before }
+    }
+    $evidence = [ordered]@{ previousValue = $before.value; previousState = $before.state; value = $before.value; state = $before.state }
+    try {
+        Set-ItemProperty -Path $path -Name VerifiedAndReputablePolicyState -Value 0 -Type DWord -ErrorAction Stop
+        $evidence.value = 0
+        $citool = Join-Path $env:SystemRoot 'System32\CiTool.exe'
+        if (Test-Path -LiteralPath $citool) {
+            $refresh = Invoke-BootstrapExternal $citool @('-r') -LogPath $Context.LogPath
+            $evidence.ciToolExitCode = $refresh.ExitCode
+            if ($refresh.ExitCode -ne 0) { $evidence.ciToolOutput = $refresh.Output }
+        } else {
+            $evidence.ciToolExitCode = $null
+            $evidence.ciToolOutput = 'CiTool.exe is unavailable; the change applies after the next restart'
+        }
+        $after = Get-BootstrapSmartAppControlState
+        $evidence.state = $after.state
+        if ($after.state -eq 'off') {
+            return [pscustomobject]@{ status = 'completed'; message = 'Smart App Control disabled'; details = [pscustomobject]$evidence }
+        }
+        return [pscustomobject]@{ status = 'manual_required'; message = "Smart App Control registry value was set to 0 but still reports '$($after.state)'"; details = [pscustomobject]$evidence }
+    } catch {
+        return [pscustomobject]@{ status = 'failed_uncleaned'; message = "Smart App Control could not be disabled: $($_.Exception.Message)"; details = [pscustomobject]$evidence }
+    }
 }
 
 function Update-BootstrapManagedBlock($Context, [string]$Path, [string]$Block) {
@@ -2412,6 +2717,67 @@ function ConvertFrom-BootstrapWslOutput([string]$Text) {
     return ([string]$Text).Replace(([string][char]0), [string]::Empty).Replace(([string][char]0xFEFF), [string]::Empty)
 }
 
+function Test-BootstrapVirtualizationSupport {
+    # WSL 2 needs firmware virtualization plus the VirtualMachinePlatform
+    # feature. Both are outside an unattended installer's reach, so report them
+    # as an explicit manual boundary instead of a generic failure.
+    #
+    # VirtualizationFirmwareEnabled reports False once a hypervisor owns the CPU
+    # (Hyper-V/VBS), which is the normal state on an encrypted or Virtualization
+    # Based Security host. Treating that flag alone as "go enable VT-x in BIOS"
+    # wrongly refuses WSL on a machine where virtualization already works, so a
+    # present hypervisor counts as evidence that it is available.
+    $firmware = $null
+    $hypervisor = $false
+    try {
+        $cpu = @(Get-CimInstance -ClassName Win32_Processor -ErrorAction Stop)
+        if ($cpu.Count -gt 0) {
+            $property = $cpu[0].PSObject.Properties['VirtualizationFirmwareEnabled']
+            if ($null -ne $property) { $firmware = [bool]$property.Value }
+        }
+    } catch { }
+    try {
+        $hypervisor = [bool](Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop).HypervisorPresent
+    } catch { }
+    if ($hypervisor) { $firmware = $true }
+    # Get-WindowsOptionalFeature depends on the DISM PowerShell module, which is
+    # broken with "Class not registered" on some hosts. Ask dism.exe instead and
+    # keep the value unknown only when both paths fail.
+    $feature = $null
+    try {
+        $state = Get-WindowsOptionalFeature -Online -FeatureName VirtualMachinePlatform -ErrorAction Stop
+        $feature = ([string]$state.State -eq 'Enabled')
+    } catch {
+        try {
+            $dism = Join-Path $env:SystemRoot 'System32\dism.exe'
+            if (Test-Path -LiteralPath $dism) {
+                $output = & $dism /online /get-features /format:table 2>&1 | Out-String
+                if ($output -match '(?im)^\s*VirtualMachinePlatform\s*\|\s*(\w+)') {
+                    $feature = ($matches[1] -eq 'Enabled')
+                }
+            }
+        } catch { }
+    }
+    $ready = (($null -eq $firmware -or $firmware) -and ($null -eq $feature -or $feature))
+    return [pscustomobject]@{
+        ready = $ready
+        firmwareVirtualization = $firmware
+        virtualMachinePlatform = $feature
+    }
+}
+
+function Get-BootstrapWslBlockerMessage($Support) {
+    $reasons = @()
+    if ($null -ne $Support -and $Support.firmwareVirtualization -eq $false) {
+        $reasons += 'firmware virtualization is disabled (enable VT-x/AMD-V in BIOS/UEFI)'
+    }
+    if ($null -ne $Support -and $Support.virtualMachinePlatform -eq $false) {
+        $reasons += 'the VirtualMachinePlatform optional feature is not enabled'
+    }
+    if ($reasons.Count -eq 0) { return $null }
+    return 'WSL 2 cannot start: ' + ($reasons -join '; ') + '. Enable them (a restart is required) and rerun the WSL step.'
+}
+
 function Test-BootstrapWsl([string]$Distro = 'Ubuntu-24.04') {
     $wsl = Get-BootstrapCommandPath 'wsl.exe'
     if (-not $wsl) {
@@ -2447,9 +2813,13 @@ function Install-BootstrapWsl($Context, [string]$ScriptPath, [switch]$NoReboot) 
     if ($before.distro -and $before.version2) {
         return [pscustomobject]@{ status = 'completed'; message = 'WSL 2 Ubuntu is already ready'; details = $before }
     }
+    $blocker = Get-BootstrapWslBlockerMessage (Test-BootstrapVirtualizationSupport)
+    if ($null -ne $blocker) {
+        return [pscustomobject]@{ status = 'manual_required'; message = $blocker; details = $before }
+    }
     $result = Invoke-BootstrapExternal $wsl @('--install', '--distribution', 'Ubuntu-24.04', '--no-launch')
     Write-BootstrapLog $Context ("wsl install: $($result.Output)")
-    $rebootText = $result.Output -match '(?i)restart|reboot|重新启动' -or $result.ExitCode -eq 3010
+    $rebootText = $result.Output -match '(?i)restart|reboot|é‡æ–°å¯åŠ¨' -or $result.ExitCode -eq 3010
     if ($rebootText) {
         $taskName = 'WindowsBootstrap-Resume-' + $Context.RunId
         $resume = Register-BootstrapResumeTask $Context $ScriptPath $taskName
@@ -2476,9 +2846,231 @@ function Install-BootstrapWsl($Context, [string]$ScriptPath, [switch]$NoReboot) 
     if (-not $after.distro) { return [pscustomobject]@{ status = 'manual_required'; message = 'WSL installed but Ubuntu distribution is not visible yet'; details = $after } }
     if (-not $after.version2) {
         $setVersion = Invoke-BootstrapExternal $wsl @('--set-version', [string]$after.distroName, '2')
-        if ($setVersion.ExitCode -ne 0) { return [pscustomobject]@{ status = 'failed_uncleaned'; message = 'Ubuntu could not be converted to WSL 2'; details = @{ output = $setVersion.Output } } }
+        if ($setVersion.ExitCode -ne 0) {
+            $blocker = Get-BootstrapWslBlockerMessage (Test-BootstrapVirtualizationSupport)
+            $message = if ($null -ne $blocker) { $blocker } else { 'Ubuntu could not be converted to WSL 2' }
+            return [pscustomobject]@{ status = 'failed_uncleaned'; message = $message; details = @{ output = $setVersion.Output } }
+        }
     }
     return [pscustomobject]@{ status = 'completed'; message = 'WSL 2 Ubuntu verified'; details = (Test-BootstrapWsl) }
+}
+
+function Get-BootstrapPowerShellPolicyRegistryPath([ValidateSet('5.1', '7')][string]$Version = '5.1') {
+    # RemoteSigned is sufficient for the managed profile block and still blocks
+    # downloaded unsigned scripts. CurrentUser scope needs no elevation.
+    if ($Version -eq '5.1') { return 'HKCU:\Software\Microsoft\PowerShell\1\ShellIds\Microsoft.PowerShell' }
+    return 'HKCU:\Software\Microsoft\PowerShell\1\ShellIds\Microsoft.PowerShell_7'
+}
+
+function Test-BootstrapExecutionPolicyPermissive([string]$Path) {
+    try {
+        if (-not (Test-Path -LiteralPath $Path)) { return $false }
+        $value = [string](Get-ItemProperty -Path $Path -Name ExecutionPolicy -ErrorAction Stop).ExecutionPolicy
+        return $value -in @('RemoteSigned', 'Unrestricted', 'Bypass')
+    } catch { return $false }
+}
+
+function Enable-BootstrapPowerShellExecutionPolicy($Context) {
+    # Windows PowerShell 5.1 defaults to Restricted, so the managed profile block
+    # cannot load and every 5.1 session reports "running scripts is disabled".
+    # Fix the CurrentUser scope only; never touch MachinePolicy/UserPolicy, which
+    # belong to an administrator or domain GPO.
+    $results = @()
+    foreach ($version in @('5.1', '7')) {
+        $path = Get-BootstrapPowerShellPolicyRegistryPath $version
+        if (Test-BootstrapExecutionPolicyPermissive $path) {
+            $results += [pscustomobject]@{ version = $version; status = 'completed'; message = 'Execution policy already permissive'; previous = $null }
+            continue
+        }
+        if ($Context.DryRun) {
+            $results += [pscustomobject]@{ version = $version; status = 'skipped'; message = 'Dry run: execution policy not changed'; previous = $null }
+            continue
+        }
+        $previous = $null
+        try {
+            if (Test-Path -LiteralPath $path) {
+                $property = (Get-ItemProperty -Path $path -ErrorAction Stop).PSObject.Properties['ExecutionPolicy']
+                if ($null -ne $property) { $previous = [string]$property.Value }
+            }
+        } catch { }
+        try {
+            if (-not (Test-Path -LiteralPath $path)) { New-Item -Path $path -Force | Out-Null }
+            Set-ItemProperty -Path $path -Name ExecutionPolicy -Value 'RemoteSigned' -Type String -ErrorAction Stop
+            $results += [pscustomobject]@{ version = $version; status = 'completed'; message = 'Execution policy set to RemoteSigned (CurrentUser)'; previous = $previous }
+        } catch {
+            $results += [pscustomobject]@{ version = $version; status = 'manual_required'; message = "Execution policy could not be set: $($_.Exception.Message)"; previous = $previous }
+        }
+    }
+    $bad = @($results | Where-Object { $_.status -notin @('completed', 'skipped') })
+    if ($bad.Count -gt 0) {
+        return [pscustomobject]@{ status = 'manual_required'; message = 'PowerShell execution policy needs manual review'; details = $results }
+    }
+    if ($Context.DryRun) { return [pscustomobject]@{ status = 'skipped'; message = 'Dry run: execution policy unchanged'; details = $results } }
+    return [pscustomobject]@{ status = 'completed'; message = 'PowerShell execution policy allows the managed profile'; details = $results }
+}
+
+function Get-BootstrapWindowsTerminalSettingsPath {
+    $candidates = @(
+        (Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json'),
+        (Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe\LocalState\settings.json')
+    )
+    foreach ($path in $candidates) {
+        if (Test-Path -LiteralPath $path -PathType Leaf) { return $path }
+    }
+    return ''
+}
+
+function Select-BootstrapPowerShell7ProfileGuid([string]$SettingsJson) {
+    # Prefer an explicit PowerShell 7 profile, then fall back to the stable
+    # Windows Terminal GUID for the PowerShell 7 dynamic profile.
+    $settings = $SettingsJson | ConvertFrom-Json
+    foreach ($profile in @(Get-BootstrapObjectProperty (Get-BootstrapObjectProperty $settings 'profiles') 'list')) {
+        if ($null -eq $profile) { continue }
+        $command = [string](Get-BootstrapObjectProperty $profile 'commandline')
+        if ($command -match '(?i)pwsh\.exe') { return [string](Get-BootstrapObjectProperty $profile 'guid') }
+    }
+    $known = '{574e775e-4f2a-5b96-ac1e-a2962a402336}'
+    foreach ($profile in @(Get-BootstrapObjectProperty (Get-BootstrapObjectProperty $settings 'profiles') 'list')) {
+        if ($null -eq $profile) { continue }
+        if ([string](Get-BootstrapObjectProperty $profile 'guid') -ieq $known) { return $known }
+    }
+    return ''
+}
+
+function Get-BootstrapTerminalFontFace {
+    # The pinned Nerd Fonts archive registers abbreviated families
+    # (JetBrainsMono NF / NFM / NFP), while other builds use the long
+    # "JetBrainsMono Nerd Font Mono" name. Probe the installed families instead
+    # of hard-coding one, otherwise Windows Terminal reports a missing font.
+    $preferred = @(
+        'JetBrainsMono NFM',
+        'JetBrainsMono Nerd Font Mono',
+        'JetBrainsMono NF',
+        'JetBrainsMono Nerd Font'
+    )
+    try {
+        Add-Type -AssemblyName System.Drawing -ErrorAction Stop
+        $families = @((New-Object System.Drawing.Text.InstalledFontCollection).Families | ForEach-Object { $_.Name })
+        foreach ($name in $preferred) {
+            if ($name -in $families) { return $name }
+        }
+        $fallback = @($families | Where-Object { $_ -like 'JetBrainsMono*' } | Select-Object -First 1)
+        if ($fallback.Count -gt 0) { return [string]$fallback[0] }
+    } catch { }
+    return 'Cascadia Mono'
+}
+
+function Set-BootstrapWindowsTerminalTheme($Context) {
+    # Merges the repository's terminal appearance into settings.json. Parsing and
+    # re-emitting the whole document preserves unknown keys; Windows Terminal
+    # accepts reformatted JSON, and the original file is backed up first.
+    $path = Get-BootstrapWindowsTerminalSettingsPath
+    if ([string]::IsNullOrWhiteSpace($path)) {
+        return [pscustomobject]@{ status = 'skipped'; message = 'Windows Terminal settings are not present'; details = $null }
+    }
+    $settings = $null
+    try { $settings = (Get-Content -LiteralPath $path -Raw) | ConvertFrom-Json }
+    catch {
+        return [pscustomobject]@{ status = 'manual_required'; message = "Windows Terminal settings are not plain JSON (comments?); appearance not changed: $($_.Exception.Message)"; details = @{ path = $path } }
+    }
+    if ($null -eq $settings -or $null -eq $settings.PSObject.Properties['profiles']) {
+        return [pscustomobject]@{ status = 'manual_required'; message = 'Windows Terminal settings have no profiles section; appearance not changed'; details = @{ path = $path } }
+    }
+
+    $schemeName = 'Catppuccin Mocha'
+    $scheme = [ordered]@{
+        name = $schemeName
+        background = '#1E1E2E'; foreground = '#CDD6F4'
+        cursorColor = '#F5E0DC'; selectionBackground = '#585B70'
+        black = '#45475A'; red = '#F38BA8'; green = '#A6E3A1'; yellow = '#F9E2AF'
+        blue = '#89B4FA'; purple = '#F5C2E7'; cyan = '#94E2D5'; white = '#BAC2DE'
+        brightBlack = '#585B70'; brightRed = '#F38BA8'; brightGreen = '#A6E3A1'; brightYellow = '#F9E2AF'
+        brightBlue = '#89B4FA'; brightPurple = '#F5C2E7'; brightCyan = '#94E2D5'; brightWhite = '#A6ADC8'
+    }
+    # StrictMode makes a missing property a terminating error, so every optional
+    # section is read through the safe accessor.
+    $schemes = @(Get-BootstrapObjectProperty $settings 'schemes' | Where-Object { $null -ne $_ })
+    $existing = @($schemes | Where-Object { [string](Get-BootstrapObjectProperty $_ 'name') -eq $schemeName })
+    $schemesChanged = $false
+    if ($existing.Count -eq 0) {
+        $schemes = @($schemes) + [pscustomobject]$scheme
+        $schemesChanged = $true
+    }
+    $settings | Add-Member -NotePropertyName schemes -NotePropertyValue $schemes -Force
+
+    $profiles = Get-BootstrapObjectProperty $settings 'profiles'
+    $defaults = Get-BootstrapObjectProperty $profiles 'defaults'
+    if ($null -eq $defaults) {
+        $defaults = New-Object psobject
+        $profiles | Add-Member -NotePropertyName defaults -NotePropertyValue $defaults -Force
+    }
+    # Managed appearance keys, taken from the reference workstation config.
+    $managed = [ordered]@{
+        colorScheme = $schemeName
+        cursorShape = 'filledBox'
+        'experimental.retroTerminalEffect' = $false
+        intenseTextStyle = 'all'
+        opacity = 80
+        padding = '8'
+        useAcrylic = $true
+    }
+    $font = [ordered]@{
+        builtinGlyphs = $true; cellHeight = '1.2'; colorGlyphs = $true
+        face = (Get-BootstrapTerminalFontFace); size = 10; weight = 'extra-black'
+    }
+    $changed = @()
+    foreach ($key in $managed.Keys) {
+        $current = Get-BootstrapObjectProperty $defaults $key
+        if (($null -eq $current) -or ([string]$current -cne [string]$managed[$key])) {
+            $defaults | Add-Member -NotePropertyName $key -NotePropertyValue $managed[$key] -Force
+            $changed += $key
+        }
+    }
+    $currentFont = Get-BootstrapObjectProperty $defaults 'font'
+    foreach ($key in $font.Keys) {
+        $current = if ($null -ne $currentFont) { Get-BootstrapObjectProperty $currentFont $key } else { $null }
+        if (($null -eq $current) -or ([string]$current -cne [string]$font[$key])) { $changed += "font.$key" }
+    }
+    $defaults | Add-Member -NotePropertyName font -NotePropertyValue ([pscustomobject]$font) -Force
+
+    if ($Context.DryRun) {
+        return [pscustomobject]@{ status = 'skipped'; message = 'Dry run: Windows Terminal appearance not changed'; details = @{ path = $path; changed = $changed; schemesChanged = $schemesChanged } }
+    }
+    if ($changed.Count -eq 0 -and -not $schemesChanged) {
+        return [pscustomobject]@{ status = 'completed'; message = 'Windows Terminal appearance already current'; details = @{ path = $path; changed = @() } }
+    }
+    $backup = Backup-BootstrapFile $Context $path
+    $json = $settings | ConvertTo-Json -Depth 32
+    Write-BootstrapTextAtomic $path $json
+    $Context.State.managedFiles = @($Context.State.managedFiles) + [pscustomobject]@{ path = [IO.Path]::GetFullPath($path); sha256 = (Get-BootstrapFileSha256 $path); backup = $backup; kind = 'terminal-theme'; component = [string]$Context.ActiveComponent }
+    Save-BootstrapContext $Context
+    return [pscustomobject]@{ status = 'completed'; message = "Windows Terminal appearance set ($schemeName)"; details = @{ path = $path; changed = $changed; schemesChanged = $schemesChanged; scheme = $schemeName } }
+}
+
+function Set-BootstrapWindowsTerminalDefaultProfile($Context, [string]$Guid) {
+    if ([string]::IsNullOrWhiteSpace($Guid)) {
+        return [pscustomobject]@{ status = 'manual_required'; message = 'A PowerShell 7 profile GUID could not be resolved'; details = $null }
+    }
+    $path = Get-BootstrapWindowsTerminalSettingsPath
+    if ([string]::IsNullOrWhiteSpace($path)) {
+        return [pscustomobject]@{ status = 'skipped'; message = 'Windows Terminal settings are not present'; details = $null }
+    }
+    $raw = Get-Content -LiteralPath $path -Raw
+    $current = ([regex]::Match($raw, '"defaultProfile"\s*:\s*"([^"]+)"')).Groups[1].Value
+    if ($current -ieq $Guid) {
+        return [pscustomobject]@{ status = 'completed'; message = 'Windows Terminal already defaults to PowerShell 7'; details = @{ path = $path; defaultProfile = $current } }
+    }
+    if ($Context.DryRun) {
+        return [pscustomobject]@{ status = 'skipped'; message = 'Dry run: Windows Terminal default profile not changed'; details = @{ path = $path; defaultProfile = $current } }
+    }
+    $backup = Backup-BootstrapFile $Context $path
+    # Rewrite only the one property so comments, keybindings and every profile
+    # entry survive untouched.
+    $updated = [regex]::Replace($raw, '("defaultProfile"\s*:\s*")[^"]+(")', { param($m) $m.Groups[1].Value + $Guid + $m.Groups[2].Value }, 'None')
+    Write-BootstrapTextAtomic $path $updated
+    $Context.State.managedFiles = @($Context.State.managedFiles) + [pscustomobject]@{ path = [IO.Path]::GetFullPath($path); sha256 = (Get-BootstrapFileSha256 $path); backup = $backup; kind = 'terminal-default'; component = [string]$Context.ActiveComponent }
+    Save-BootstrapContext $Context
+    return [pscustomobject]@{ status = 'completed'; message = 'Windows Terminal default profile set to PowerShell 7'; details = @{ path = $path; defaultProfile = $Guid; previous = $current } }
 }
 
 function Get-BootstrapProfilePaths {
@@ -2516,11 +3108,26 @@ function Install-BootstrapPowerShellConfig($Context) {
     foreach ($path in (Get-BootstrapProfilePaths)) {
         $results += Update-BootstrapManagedBlock $Context $path $block
     }
-    if (@($results | Where-Object { $_.status -eq 'manual_required' -or $_.status -like 'failed*' }).Count -gt 0) {
-        return [pscustomobject]@{ status = 'manual_required'; message = 'One or more PowerShell profiles need review'; details = $results }
+    $policy = Enable-BootstrapPowerShellExecutionPolicy $Context
+    $terminal = $null
+    $terminalFont = $null
+    $settingsPath = Get-BootstrapWindowsTerminalSettingsPath
+    if (-not [string]::IsNullOrWhiteSpace($settingsPath)) {
+        $raw = Get-Content -LiteralPath $settingsPath -Raw
+        $defaultGuid = Select-BootstrapPowerShell7ProfileGuid $raw
+        $terminalFont = Set-BootstrapWindowsTerminalTheme $Context
+        $terminal = Set-BootstrapWindowsTerminalDefaultProfile $Context $defaultGuid
     }
-    if ($Context.DryRun) { return [pscustomobject]@{ status = 'skipped'; message = 'Dry run: PowerShell profiles unchanged'; details = $results } }
-    return [pscustomobject]@{ status = 'completed'; message = 'PowerShell 5.1 and 7 profiles updated idempotently'; details = $results }
+    $details = [pscustomobject]@{ profiles = $results; executionPolicy = $policy; terminal = $terminal; terminalFont = $terminalFont }
+    $needsReview = @($results | Where-Object { $_.status -eq 'manual_required' -or $_.status -like 'failed*' }).Count -gt 0 -or
+        [string]$policy.status -eq 'manual_required' -or
+        [string]$terminal.status -eq 'manual_required' -or
+        [string]$terminalFont.status -eq 'manual_required'
+    if ($needsReview) {
+        return [pscustomobject]@{ status = 'manual_required'; message = 'One or more PowerShell settings need review'; details = $details }
+    }
+    if ($Context.DryRun) { return [pscustomobject]@{ status = 'skipped'; message = 'Dry run: PowerShell settings unchanged'; details = $details } }
+    return [pscustomobject]@{ status = 'completed'; message = 'PowerShell profiles, execution policy and terminal default updated'; details = $details }
 }
 
 function Get-BootstrapFontManifest([string]$BootstrapRoot) {
@@ -2583,15 +3190,42 @@ function Install-BootstrapFonts($Context) {
             $Context.State.ownedFiles = @($Context.State.ownedFiles) + [pscustomobject]@{ path = [IO.Path]::GetFullPath($destination); sha256 = Get-BootstrapFileSha256 $destination; kind = 'font-file'; component = [string]$Context.ActiveComponent }
         }
         $display = [IO.Path]::GetFileNameWithoutExtension($file.Name)
+        $registrationPath = [IO.Path]::GetFullPath($destination)
         $property = Get-BootstrapRegistryValue $fontKey $display
         if ($null -eq $property) {
-            New-ItemProperty -Path $fontKey -Name $display -Value $file.Name -PropertyType String -Force | Out-Null
-            $Context.State.createdRegistryValues = @($Context.State.createdRegistryValues) + [pscustomobject]@{ path = $fontKey; name = $display; value = $file.Name; kind = 'font-registration'; component = [string]$Context.ActiveComponent }
-        } elseif ([string]$property -ne [string]$file.Name) {
-            return [pscustomobject]@{ status = 'manual_required'; message = "Existing font registration differs: $display"; details = @{ path = $fontKey; value = $property } }
+            # Per-user fonts must be registered with the absolute file path.
+            # A bare filename is only valid under HKLM, where Windows resolves it
+            # against C:\Windows\Fonts; in HKCU it leaves the font unloadable.
+            New-ItemProperty -Path $fontKey -Name $display -Value $registrationPath -PropertyType String -Force | Out-Null
+            $Context.State.createdRegistryValues = @($Context.State.createdRegistryValues) + [pscustomobject]@{ path = $fontKey; name = $display; value = $registrationPath; kind = 'font-registration'; component = [string]$Context.ActiveComponent }
+        } elseif ([string]$property -ine $registrationPath) {
+            $isLegacyBareName = ([string]$property -notmatch '^[A-Za-z]:') -and ([string]$property -ieq $file.Name)
+            if (-not $isLegacyBareName) {
+                return [pscustomobject]@{ status = 'manual_required'; message = "Existing font registration differs: $display"; details = @{ path = $fontKey; value = $property } }
+            }
+            # Repair the bare filename an earlier installer version wrote.
+            Set-ItemProperty -Path $fontKey -Name $display -Value $registrationPath -Type String -ErrorAction Stop
+            $Context.State.managedRegistryValues = @($Context.State.managedRegistryValues) + [pscustomobject]@{ path = $fontKey; name = $display; value = $registrationPath; previous = [string]$property; kind = 'font-registration-repair'; component = [string]$Context.ActiveComponent }
         }
         $installed += $file.Name
     }
+    # Make the fonts usable in the current session without a logoff; the
+    # persistent cache is rebuilt from the registry on the next boot.
+    try {
+        if (-not ('BootstrapFontResource' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class BootstrapFontResource {
+    [DllImport("gdi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern int AddFontResourceW(string path);
+}
+'@ -ErrorAction Stop
+        }
+        foreach ($name in $installed) {
+            [void][BootstrapFontResource]::AddFontResourceW((Join-Path $fontRoot $name))
+        }
+    } catch { }
     Save-BootstrapContext $Context
     return [pscustomobject]@{ status = 'completed'; message = "Installed/verified $($installed.Count) JetBrains Mono Nerd Font files"; details = @{ files = $installed; directory = $fontRoot } }
 }
@@ -2976,9 +3610,9 @@ function Invoke-BootstrapRime($Context, [switch]$SkipRime) {
     if ($SkipRime) { return [pscustomobject]@{ status = 'skipped'; message = 'RIME component disabled by parameter'; details = $null } }
     $script = Join-Path $Context.RepoRoot 'windows\install.ps1'
     if (-not (Test-Path -LiteralPath $script -PathType Leaf)) { return [pscustomobject]@{ status = 'failed_uncleaned'; message = "RIME installer missing: $script"; details = $null } }
-    if ($Context.DryRun) { return [pscustomobject]@{ status = 'skipped'; message = 'Dry run: Mint RIME installer not executed'; details = @{ script = $script } } }
+    if ($Context.DryRun) { return [pscustomobject]@{ status = 'skipped'; message = 'Dry run: RIME installer not executed'; details = @{ script = $script } } }
     $pwsh = Get-BootstrapPwshPath
-    if (-not $pwsh) { return [pscustomobject]@{ status = 'manual_required'; message = 'PowerShell 7 is required for Mint RIME installer'; details = $null } }
+    if (-not $pwsh) { return [pscustomobject]@{ status = 'manual_required'; message = 'PowerShell 7 is required for the RIME installer'; details = $null } }
     $rimeRoot = Join-Path $env:LOCALAPPDATA 'RimeProfiles'
     $configCheck = Get-BootstrapRimeConfigCompatibility $rimeRoot
     if (-not $configCheck.compatible) {
@@ -2993,9 +3627,12 @@ function Invoke-BootstrapRime($Context, [switch]$SkipRime) {
         $beforeWrite = (Get-Item -LiteralPath $reportPath -Force).LastWriteTimeUtc
     }
     $startedAt = [DateTime]::UtcNow
-    $args = @('-NoProfile','-File',$script,'-Profiles','mint','-InitialProfile','mint','-DeployMode','Quiet','-RimeRoot',$rimeRoot,'-CacheDirectory',$cache,'-NoRaycast','-PassThru')
+    # -Profiles is omitted deliberately: `pwsh -File` binds only the first token of
+    # a multi-value parameter (a comma-joined "ice,mint,moqi" fails ValidateSet),
+    # and windows/install.ps1 already defaults to all three profiles.
+    $args = @('-NoProfile','-File',$script,'-InitialProfile','mint','-DeployMode','Quiet','-RimeRoot',$rimeRoot,'-CacheDirectory',$cache,'-NoRaycast','-PassThru')
     $result = Invoke-BootstrapExternal $pwsh $args -LogPath $Context.LogPath
-    Write-BootstrapLog $Context ("Mint RIME: $($result.Output)")
+    Write-BootstrapLog $Context ("RIME: $($result.Output)")
     $reportHash = $null
     $report = $null
     if (Test-Path -LiteralPath $reportPath -PathType Leaf) {
@@ -3027,10 +3664,15 @@ function Invoke-BootstrapRime($Context, [switch]$SkipRime) {
         ($null -ne $report.PSObject.Properties['root']) -and
         ([IO.Path]::GetFullPath([string]$report.root) -ieq [IO.Path]::GetFullPath($rimeRoot))
     $details.fresh = [bool]$fresh
-    if (-not $fresh) { return [pscustomobject]@{ status = 'failed_uncleaned'; message = 'Mint RIME installer returned success without a fresh readable install-report.json written during this invocation'; details = [pscustomobject]$details } }
-    $mint = @($report.Results | Where-Object { [string]$_.Profile -eq 'mint' -and [string]$_.Status -eq 'completed' })
-    if ($mint.Count -eq 0) { return [pscustomobject]@{ status = 'failed_uncleaned'; message = 'Mint RIME report has no completed mint result'; details = [pscustomobject]$details } }
-    return [pscustomobject]@{ status = 'completed'; message = 'Mint RIME profile installed; input-method registration follows'; details = [pscustomobject]$details }
+    if (-not $fresh) { return [pscustomobject]@{ status = 'failed_uncleaned'; message = 'RIME installer returned success without a fresh readable install-report.json written during this invocation'; details = [pscustomobject]$details } }
+    $completedProfiles = @($report.Results |
+        Where-Object { [string]$_.Profile -in @('ice', 'mint', 'moqi') -and [string]$_.Status -eq 'completed' } |
+        ForEach-Object { [string]$_.Profile })
+    $missingProfiles = @(@('ice', 'mint', 'moqi') | Where-Object { $_ -notin $completedProfiles })
+    if ($missingProfiles.Count -gt 0) {
+        return [pscustomobject]@{ status = 'failed_uncleaned'; message = "RIME report is missing completed profiles: $($missingProfiles -join ', ')"; details = [pscustomobject]$details }
+    }
+    return [pscustomobject]@{ status = 'completed'; message = 'RIME profiles (ice, mint, moqi) installed; input-method registration follows'; details = [pscustomobject]$details }
 }
 
 function Get-BootstrapLanguageSnapshot {
@@ -3185,7 +3827,9 @@ function Test-BootstrapFontCompletion($Context, $Result) {
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $false }
         $display = [IO.Path]::GetFileNameWithoutExtension([string]$name)
         $property = Get-BootstrapRegistryValue $fontKey $display
-        if ([string]$property -ne [string]$name) { return $false }
+        try {
+            if ([IO.Path]::GetFullPath([string]$property) -ine [IO.Path]::GetFullPath($path)) { return $false }
+        } catch { return $false }
     }
     return $true
 }
@@ -3238,8 +3882,14 @@ function Test-BootstrapRimeCompletion($Result) {
         $reportStartedAt = ConvertTo-BootstrapUtcDateTime $report.startedAt
         if ($reportStartedAt -lt $invocationStartedAt -or $reportStartedAt -lt $recordedReportStartedAt) { return $false }
         if ($null -eq $report.PSObject.Properties['root'] -or [IO.Path]::GetFullPath([string]$report.root) -ine [IO.Path]::GetFullPath($root)) { return $false }
-        $matches = @($report.Results | Where-Object { [string]$_.Profile -eq 'mint' -and [string]$_.Status -eq 'completed' })
-        if ($matches.Count -eq 0) { return $false }
+        $completedProfiles = @($report.Results |
+            Where-Object { [string]$_.Profile -in @('ice', 'mint', 'moqi') -and [string]$_.Status -eq 'completed' } |
+            ForEach-Object { [string]$_.Profile })
+        # Every requested profile must be completed; one missing scheme is a gap,
+        # not a success.
+        foreach ($required in @('ice', 'mint', 'moqi')) {
+            if ($required -notin $completedProfiles) { return $false }
+        }
         return (Get-BootstrapFileSha256 $reportPath) -eq $resultHash.ToLowerInvariant()
     } catch { return $false }
 }

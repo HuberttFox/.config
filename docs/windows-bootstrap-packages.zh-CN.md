@@ -48,7 +48,34 @@ snapshot。见 [Windows Bootstrap 扩展](windows-bootstrap-extensions.zh-CN.md)
 - 普通用户阶段 — 从非提权终端启动 `Run`/`Resume` 时，先只执行 `executionContext: user` 项，再启动管理员 child。源 phase 必须是 non-admin、session ≥1、Medium Mandatory Level；handoff 根目录和文件必须使用受保护 DACL，且仅 owner 与 `SYSTEM` 可访问。child 要求当前 SID、run ID、profile、时间戳、逐项结果集合，以及覆盖全部选中 manifest 项的 canonical SHA-256 全部匹配；随后 Spotify 必须通过 elevated 侧 `winget list` 实况复核才记录成功。已提权启动时无法安全降权，因此 user 项保持 `manual_required`，不会在错误 token 下运行。
 - 其他模式（WSL、字体、RIME 桥接、输入法、托管 profile）由专门的 bootstrap 函数执行。
 
-运行结束的 `final-verification` 检查 `git.exe`、`pwsh.exe`、`wt.exe`、WSL 2 Ubuntu 实况、托管 PowerShell profile 区块，以及 Font、Mint RIME、输入法、profile 组件的存活状态。
+运行结束的 `final-verification` 检查 `git.exe`、`pwsh.exe`、`wt.exe`、WSL 2 Ubuntu 实况、托管 PowerShell profile 区块，以及 Font、RIME（ice、mint、moqi）、输入法、profile 组件的存活状态。
+
+## 选择与卸载
+
+可选项不必整组装，可以按需选择。所有模式互斥；一个都不传时保持原行为：安装整个可选组。
+
+| 模式 | 参数 | 效果 |
+| --- | --- | --- |
+| 不选择 | *（不传参数）* | 安装所选 profile 的全部可选项 |
+| 指定 | `-OptionalItem 'GitHub.cli','Python.Python.3.14'` | 只安装指定项；接受 `name` 或 Windows 包 ID，忽略大小写，也接受逗号分隔的字符串 |
+| 全选 | `-SelectAllOptional` | 安装全部可选项，等同默认 |
+| 不装 | `-NoOptionalSelection` | 不安装任何可选项；base 与 core 仍照常执行 |
+| 菜单 | `-InteractiveOptional` | 打印编号列表并读取选择 |
+
+`-OptionalItem` 内也支持 `all` 与 `none` 关键字。未知或歧义条目会在安装任何内容前抛错。选择结果参与 package-plan 哈希，因此 `-PlanOnly` 会准确显示本次运行会触碰哪些包。
+
+卸载是独立操作：`-UninstallOptional` 配合相同的选择参数，只移除选中的可选项。它绝不安装、绝不触碰 base/core 组件、绝不删除应用数据。机器范围安装的包通过 UAC 执行；用户范围安装的包必须在普通用户终端卸载，因此提权调用会把它们报告为 `manual_required` 而不是直接失败。没有自动化卸载契约的 provider（`download`、`portable-handoff`、`manual`）报告为 `manual_required`，不做猜测性删除。
+
+```powershell
+# 只安装两个可选项
+.\windows-bootstrap\install.ps1 -Profile All -OptionalItem 'Node.js LTS','GitHub CLI'
+
+# 只查看计划，不改动机器
+.\windows-bootstrap\install.ps1 -Profile All -OptionalItem 'Node.js LTS' -PlanOnly
+
+# 卸载一个可选项
+.\windows-bootstrap\install.ps1 -Profile Optional -UninstallOptional -OptionalItem 'InputTip'
+```
 
 ## Base 组 — `base.json`
 
@@ -63,11 +90,25 @@ snapshot。见 [Windows Bootstrap 扩展](windows-bootstrap-extensions.zh-CN.md)
 
 | 项目 | 模式 | 来源 / 动作 | 验证 | 清理 |
 | --- | --- | --- | --- | --- |
-| WSL 2 + Ubuntu LTS | `wsl` | `wsl --install --distribution Ubuntu-24.04 --no-launch`，再设默认版本 2 | `wsl --list --verbose`：Ubuntu 发行版存在且为 version 2 | manual — 依赖 Windows servicing；需要重启时 bootstrap 注册一次性登录恢复任务并 `-Resume` 续跑 |
-| JetBrains Mono Nerd Font | `font` | 固定 `v3.5.1` 发布包，`sha256:fab782a66f7d3019da64f6572db9fc5d3a4bcb19f9fa13e2d8a62e3693d6396e` | 选中的 TTF 文件存在，且每个文件都有对应的 `HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts` 注册 | owned-files-only |
-| Mint RIME | `rime` | 调 `windows/install.ps1 -Profiles mint -InitialProfile mint -DeployMode Quiet -NoRaycast` | 本次调用新写出的 `install-report.json`（时间窗 + SHA-256）、mint `completed`、根目录/Junction 匹配 | manual |
+| WSL 2 + Ubuntu LTS | `wsl` | `wsl --install --distribution Ubuntu-24.04 --no-launch`，再设默认版本 2 | `wsl --list --verbose`：Ubuntu 发行版存在且为 version 2 | manual — 依赖 Windows servicing；需要重启时 bootstrap 注册一次性登录恢复任务并 `-Resume` 续跑。固件虚拟化被关闭或缺少 `VirtualMachinePlatform` 功能时，报告为 `manual_required` 并给出具体原因，而不是笼统的安装失败 |
+| JetBrains Mono Nerd Font | `font` | 固定 `v3.5.1` 发布包，`sha256:fab782a66f7d3019da64f6572db9fc5d3a4bcb19f9fa13e2d8a62e3693d6396e` | 选中的 TTF 文件位于 `%LOCALAPPDATA%\Microsoft\Windows\Fonts`，且每个都在 `HKCU\...\Fonts` 中以**绝对路径**注册 | owned-files-only |
+| Mint RIME | `rime` | 调 `windows/install.ps1 -InitialProfile mint -DeployMode Quiet -NoRaycast` | 本次调用新写出的 `install-report.json`（时间窗 + SHA-256）、**ice、mint、moqi 三个方案**均为 `completed`、根目录/Junction 匹配 | manual |
 | Mint 默认输入法 | `input-method` | 当前用户语言列表 | 预期 TIP（`0804:E02\d+0804`）存在、英文项保留、API 可用时设置默认输入法 | manual |
 | PowerShell profiles | `powershell-profile` | [`windows-bootstrap/config/powershell/profile.ps1`](../windows-bootstrap/config/powershell/profile.ps1) 受管区块 | Windows PowerShell 5.1 与 PowerShell 7 profile 文件中都存在精确的受管区块 | backup-restore |
+
+WSL 检测会刻意信任 `Win32_ComputerSystem.HypervisorPresent`：一旦 Hyper-V 或基于虚拟化的安全接管了 CPU，`Win32_Processor.VirtualizationFirmwareEnabled` 就会报 `False`，即使虚拟化其实可用；只看这个标志会把健康的机器误判成「需要进 BIOS 开 VT-x」。当 DISM PowerShell 模块不可用（部分机器上会报 `Class not registered`）时，改为从 `dism.exe /online /get-features /format:table` 读取 `VirtualMachinePlatform` 状态。
+
+RIME 组件默认安装 **ice、mint、moqi** 三个方案。provider 刻意不传 `-Profiles`：`pwsh -File` 对多值参数只绑定第一个 token，而逗号连接的 `ice,mint,moqi` 又会被安装器的 `ValidateSet` 拒绝，所以直接使用 `windows/install.ps1` 的默认值（三者全装），初始激活方案仍为 mint。完成判定要求报告里三个方案都是 `completed`，缺一个即视为未完成。
+
+`powershell-profile` 组件还会做两项让 profile 真正能加载的主机修复：
+
+- **执行策略** — Windows PowerShell 5.1 默认 `Restricted`，受管 profile 根本无法加载，每个 5.1 会话都会报 `running scripts is disabled`。安装器在 `CurrentUser` 作用域为两个 shell 设置 `RemoteSigned`（`HKCU\Software\Microsoft\PowerShell\1\ShellIds\Microsoft.PowerShell` 与 `..._7`），并记录原值。它绝不写 `LocalMachine`，也绝不触碰属于管理员或域 GPO 的 `MachinePolicy`/`UserPolicy`。
+- **Windows Terminal 外观** — 安装 `Catppuccin Mocha` 配色（背景 `#1E1E2E`），在 `profiles.defaults` 中启用它，并应用参考配置的字体块（10pt、`extra-black`、cellHeight `1.2`）以及光标形状、透明度、亚克力与内边距。字体名会从已安装家族中探测（`JetBrainsMono NFM`、`JetBrainsMono Nerd Font Mono` 等），而不是硬编码——固定版本的 Nerd Fonts 归档注册的是缩写家族名，名字对不上会让 Windows Terminal 报 `unable to find the following fonts`。设置文件是解析后重新输出的，而不是字符串补丁，因此未知键、profile 列表与快捷键都会保留；若文件不是纯 JSON（例如含注释），该步骤报告 `manual_required` 而不是强行改写。
+- **Windows Terminal 默认 profile** — 把 `defaultProfile` 指向 PowerShell 7。
+
+profile 区块本身写成版本容错：`-PredictionSource` 会先做能力检测，因为 Windows PowerShell 5.1 自带的 PSReadLine 没有该参数（而且这种参数绑定错误无法用 `-ErrorAction` 抑制）；PSReadLine 的美化调用包在 `try`/`catch` 内，因此在缺少虚拟终端支持的宿主里 profile 依然能加载。
+
+WSL 检测会刻意信任 `Win32_ComputerSystem.HypervisorPresent`：一旦 Hyper-V 或基于虚拟化的安全接管了 CPU，`Win32_Processor.VirtualizationFirmwareEnabled` 就会报 `False`，即使虚拟化其实可用；只看这个标志会把健康的机器误判成「需要进 BIOS 开 VT-x」。当 DISM PowerShell 模块不可用（部分机器上会报 `Class not registered`）时，改为从 `dism.exe /online /get-features /format:table` 读取 `VirtualMachinePlatform` 状态。
 
 ## Optional 组 — `optional.json`
 
@@ -93,6 +134,8 @@ WinGet 项 — 相同静默参数，用 `winget list` 验证，清理 `winget-un
 | Microsoft Edge | `Microsoft.Edge` |
 | Google Chrome | `Google.Chrome` |
 | Python 3.14 | `Python.Python.3.14` |
+| Node.js LTS | `OpenJS.NodeJS.LTS` |
+| GitHub CLI | `GitHub.cli` |
 | 7-Zip | `7zip.7zip` |
 | Notepad4 | `zufuliu.notepad4`（[GitHub](https://github.com/zufuliu/notepad4)） |
 | SumatraPDF | `SumatraPDF.SumatraPDF`（[GitHub](https://github.com/sumatrapdfreader/sumatrapdf)） |
@@ -100,6 +143,38 @@ WinGet 项 — 相同静默参数，用 `winget list` 验证，清理 `winget-un
 | PixPin | `PixPin.PixPin` |
 | Geek Uninstaller | `GeekUninstaller.GeekUninstaller` |
 | Spotify | `Spotify.Spotify` — 仅普通用户阶段，`--scope user` |
+| InputTip | `abgox.InputTip` — 仅普通用户阶段，`--scope user`，便携 EXE |
+
+InputTip 是单文件便携 AutoHotkey 程序，通过鼠标指针样式指示当前输入法状态。它的清单项带有 `inputTipConfig` 配置块，因此安装时会一并打开让它真正生效的两项设置：
+
+| 设置 | 写入值 | 效果 |
+| --- | --- | --- |
+| `cursorActive` | `1` | 用按状态区分的彩色光标替换系统光标 |
+| `launchAtStartup` | `2` | 通过启动文件夹快捷方式随 Windows 启动 |
+
+bootstrap 会先停止正在运行的 `InputTip.exe`，只改写 `data/config.ini` 中这两个键（文件中其它设置原样保留），在用户启动文件夹创建指向便携 exe 的 `abgox.InputTip.lnk`，然后重启进程并确认它持续运行。全新安装与「已安装后重跑」都会应用配置，因此不会把已有安装静默留在关闭状态。
+
+InputTip 每次启动都会用 `FileInstall` 的覆盖标志把 `InputTip.updater.exe` 释放到 `%TEMP%`。如果上次启动被中断、留下了旧副本，这次调用会失败并报 `Error: Failed … FileInstall("InputTip.updater.exe", A_Temp "/abgox.InputTip.updater.exe", 1)`，进程会在光标生效前退出——表现出来就像「InputTip 没有随 Windows 启动」，即使启动项本身完全正确。因此 bootstrap 会在启动前清除这个残留副本，并用一段短时间窗采样进程存活，而不是只检查一次，因为该失败会在第一秒内退出。
+
+光标样式通过 Win32 `SetSystemCursor` API 应用，而不是写 `HKCU\Control Panel\Cursors` 注册表值，所以功能生效时注册表里仍显示 Windows 默认值。验证应查看实时光标句柄，而不是注册表。
+
+### 未签名程序与智能应用控制
+
+`InputTip.exe` 没有数字签名。当主机启用了智能应用控制（`HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy` → `VerifiedAndReputablePolicyState = 1`）时，Windows 会在启动阶段以 `An Application Control policy has blocked this file` 拒绝它；Python 的 `pip.exe` 等其它未签名启动器同理。这属于主机安全设置，不是安装失败：`winget` 仍显示已安装，bootstrap 也只验证 WinGet 注册状态，因此同样报告为已安装。
+
+该拦截基于文件信誉判定，与路径无关——把同一个二进制复制到 `%TEMP%` 或 `C:\ProgramData` 也无法绕过。有签名的程序（`python.exe`、`node.exe`、`gh.exe`）以及长期存在、已有信誉的未签名程序（如 Weasel 的启动器）仍可运行。
+
+bootstrap 每次 `Run`/`Resume` 都会读取该注册表值，并在 preflight 阶段记录一条 `smart-app-control` 结果。它**不会**自行更改该设置。需要关闭时显式传入开关：
+
+```powershell
+.\windows-bootstrap\install.ps1 -Profile All -DisableSmartAppControl
+```
+
+带上该开关时，安装器会写入 `VerifiedAndReputablePolicyState = 0`、执行 `CiTool.exe -r` 刷新生效策略、重新读取该值，并把原值与 CiTool 退出码记入报告。不带开关时，enforced 状态会报告为 `manual_required`，避免把策略拦截误当成安装损坏。
+
+请把它当作一次明确的安全权衡：智能应用控制属于主机安全边界，在较旧的 Windows 版本上重新开启需要重置系统。建议按机器逐台决定，而不是在全局默认打开。
+
+对可选组的影响：策略生效期间，启动器未签名的包可能安装成功却无法启动。
 
 ## 普通用户特殊项
 
@@ -134,6 +209,8 @@ PotPlayer 显式 handoff 命令（从 normal、非提权桌面终端运行）：
 当 `D:` 是本地固定磁盘（`DriveType 3`）且剩余空间不少于 10 GB 时，声明了 `installLocation` 的项会通过 WinGet `--location` 尝试装到该目录；否则使用系统盘上的同一相对路径。忽略该请求的安装器仍会正常安装，运行时记录 `attemptedLocation`，并在 `locationProbe` 命中时记录 `actualLocation`——报告不会声称未发生的迁移。Git、Visual Studio Code、PyCharm Community Edition、Firefox、7-Zip、Notepad4、SumatraPDF、Quicker 与 PixPin 是已验证试点。
 
 Git、Visual Studio Code、PyCharm 安装器仍需 `--scope machine`；其余声明位置偏好的项使用各自已在 guest 验证的 scope 契约。上述试点均解析到 `D:\Program Files\...`。Chrome 忽略了请求位置，Python 的 Burn 安装器在探测中改写了它，因此两项不声明 `installLocation`；Edge 保持 Windows 管理的默认位置。
+
+Python 3.14、Node.js LTS 与 GitHub CLI 均按机器范围安装。WinGet 的 Python manifest 会向 Burn 安装器传入 `InstallAllUsers=1 PrependPath=1`，Node.js 与 GitHub CLI 的 MSI 会把命令目录写入机器 `PATH`。bootstrap 只验证 WinGet 注册状态；运行后请打开新终端，才能继承更新后的机器环境。
 
 ## 修改清单
 
