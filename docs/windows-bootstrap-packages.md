@@ -144,6 +144,10 @@ WinGet items — same silent arguments, verify via `winget list`, cleanup `winge
 | Spotify | `Spotify.Spotify` — normal-user phase only, `--scope user` |
 | InputTip | `abgox.InputTip` — normal-user phase only, `--scope user`, portable EXE |
 
+### Manual item — `Dia Browser`
+
+The Browser Company publishes only a rolling AppInstaller for Windows: [`DiaInstaller.exe`](https://releases.diabrowser.com/windows/release/DiaInstaller.exe) resolves [`Dia.x64.appinstaller`](https://releases.diabrowser.com/windows/release/Dia.x64.appinstaller) (currently version 1.9.0.292), and the versioned MSIX URL changes with every release. There is no WinGet package and no versioned installer with a stable SHA-256, so the manifest records `Dia Browser` as `manual` and a run reports `manual_required` instead of claiming an unattended install. Install from [diabrowser.com/windows](https://www.diabrowser.com/windows); the installer and MSIX package are signed by The Browser Company. Afterwards, `Get-AppxPackage TheBrowserCompany.Dia` confirms the package.
+
 InputTip is a single-file portable AutoHotkey program that indicates the active input-method state through the mouse cursor. Its manifest entry carries an `inputTipConfig` block, so installing it also enables the two settings that make it useful:
 
 | Setting | Written value | Effect |

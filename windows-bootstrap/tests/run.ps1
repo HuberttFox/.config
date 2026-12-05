@@ -208,7 +208,7 @@ try {
 
     Invoke-TestCase 'manifest metadata contract' {
         $items = @(Get-BootstrapManifestItems (Join-Path $script:RepoRoot 'windows-bootstrap\packages') @('base.json', 'core.json', 'optional.json'))
-        Assert-Test ($items.Count -eq 39) 'unexpected manifest item count'
+        Assert-Test ($items.Count -eq 40) 'unexpected manifest item count'
         Assert-Test (@($items | Where-Object { $_.mode -eq 'download' }).Count -gt 0) 'download item missing'
         Assert-Test (@($items | Where-Object { $_.mode -eq 'portable-handoff' }).Count -eq 1) 'portable handoff item missing'
         Assert-Test (@($items | Where-Object { $_.mode -eq 'winget' -and $_.architecture -eq 'x64' }).Count -gt 0) 'x64 WinGet metadata missing'
@@ -632,6 +632,16 @@ try {
         Assert-Equal ([string]$potPlayer.checksum) 'sha256:9c6b0364be94af7bbd117dd05df7485dfd965ee8785e44af6a0129c745f21913' 'PotPlayer PortableApps hash changed'
         Assert-Equal ([string]$potPlayer.verification.launcher) 'PotPlayerPortable.exe' 'PotPlayer launcher contract missing'
         Assert-Equal ([string]$potPlayer.verification.coreExecutable) 'App\PotPlayer\PotPlayerMini64.exe' 'PotPlayer core executable contract missing'
+    }
+
+    Invoke-TestCase 'Dia Browser is a manual AppInstaller item' {
+        $items = @(Get-BootstrapManifestItems (Join-Path $script:RepoRoot 'windows-bootstrap\packages') @('optional.json'))
+        $dia = @($items | Where-Object { $_.name -eq 'Dia Browser' })[0]
+        Assert-Test ($null -ne $dia) 'Dia Browser manifest item missing'
+        Assert-Equal ([string]$dia.mode) 'manual' 'Dia Browser must stay manual until a stable unattended contract exists'
+        Assert-Equal ([string]$dia.source) 'appinstaller:https://releases.diabrowser.com/windows/release/Dia.x64.appinstaller' 'Dia Browser AppInstaller source changed'
+        Assert-Test (-not [string]::IsNullOrWhiteSpace([string]$dia.reason)) 'Dia Browser manual reason missing'
+        Assert-Equal ([string]$dia.verification.type) 'appx-package' 'Dia Browser package verification metadata missing'
     }
 
     Invoke-TestCase 'InputTip is a normal-user portable WinGet item' {

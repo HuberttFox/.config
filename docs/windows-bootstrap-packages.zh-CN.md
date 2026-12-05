@@ -145,6 +145,10 @@ WinGet 项 — 相同静默参数，用 `winget list` 验证，清理 `winget-un
 | Spotify | `Spotify.Spotify` — 仅普通用户阶段，`--scope user` |
 | InputTip | `abgox.InputTip` — 仅普通用户阶段，`--scope user`，便携 EXE |
 
+### 手动项 — `Dia Browser`
+
+The Browser Company 在 Windows 上只提供滚动的 AppInstaller：[`DiaInstaller.exe`](https://releases.diabrowser.com/windows/release/DiaInstaller.exe) 会解析 [`Dia.x64.appinstaller`](https://releases.diabrowser.com/windows/release/Dia.x64.appinstaller)（当前版本 1.9.0.292），而带版本的 MSIX URL 每次发布都会变化。没有 WinGet 包，也没有可固定稳定 SHA-256 的版本化安装器，因此清单把 `Dia Browser` 记为 `manual`，运行时报告 `manual_required`，不声称无人值守安装。请从 [diabrowser.com/windows](https://www.diabrowser.com/windows) 安装；安装器与 MSIX 包均由 The Browser Company 签名。安装后可用 `Get-AppxPackage TheBrowserCompany.Dia` 确认。
+
 InputTip 是单文件便携 AutoHotkey 程序，通过鼠标指针样式指示当前输入法状态。它的清单项带有 `inputTipConfig` 配置块，因此安装时会一并打开让它真正生效的两项设置：
 
 | 设置 | 写入值 | 效果 |
