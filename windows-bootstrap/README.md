@@ -97,6 +97,7 @@ snapshot，不重新读取原始 manifest。完整 schema、模板、approval �
 - **字体**：JetBrains Mono Nerd Font 复制到 `%LOCALAPPDATA%\Microsoft\Windows\Fonts`，并在 `HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts` 以**绝对路径**注册（裸文件名无法被 Windows 加载，旧版条目会被自动修复）；随后用 `AddFontResourceW` 让当前会话立即可用。Terminal 的字体名从已安装家族中探测，避免写到不存在的家族。
 - PowerShell 5.1/7 profile 只替换受管区块，先备份，保留用户内容；同时修复 CurrentUser 执行策略并合并 Terminal 外观。
 - RIME 默认安装 ice、mint、moqi 三个方案（初始激活 mint）；缺少中文语言或输入法 tip 时报告人工处理，不删除已有输入法。
+- **AppInstaller（Dia Browser）**：针对没有稳定哈希的滚动 MSIX 源。只信任固定发布者签名 + 结构断言（同源 HTTPS、包名、架构、`CN=`），版本随上游浮动；报告记录实际版本与 SHA-256 作为审计证据。安装失败（签名不符、非本源、`0x80073D02` 占用）一律不落盘或明确报 `manual_required`，绝不升级已安装的包。
 - 不配置系统代理、WinHTTP、Git identity、SSH key 或自定义环境变量。
 - 清理只删除本次运行记录的 owned paths；不卸载既有软件、不删除未知 AppData/注册表。显式 `-UninstallOptional` 是独立操作，只移除选中的可选项。PotPlayer PortableApps 目标目录始终归用户所有，不属于 bootstrap cleanup。
 

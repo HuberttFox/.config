@@ -17,7 +17,7 @@ snapshot。见 [Windows Bootstrap 扩展](windows-bootstrap-extensions.zh-CN.md)
 | 字段 | 用途 |
 | --- | --- |
 | `name` | 状态与报告中使用的组件名 |
-| `mode` | `winget`、`download`、`portable-handoff`、`wsl`、`font`、`rime`、`input-method`、`powershell-profile` 或 `manual` |
+| `mode` | `winget`、`download`、`portable-handoff`、`appinstaller`、`wsl`、`font`、`rime`、`input-method`、`powershell-profile` 或 `manual` |
 | `version` | 版本策略（`winget-latest-stable`、固定版本或 `manual-review`） |
 | `architecture` | `x64` 或 `all` |
 | `silentInstallArgs` | 非交互参数数组 |
@@ -44,6 +44,7 @@ snapshot。见 [Windows Bootstrap 扩展](windows-bootstrap-extensions.zh-CN.md)
 - 超时 — WinGet 安装与卸载都有上限（安装 900 秒、卸载 300 秒）。卡死的进程树会被终止并记为失败，而不是阻塞整个运行。
 - `download` — 固定直链下载。安装器按 `silentInstallArgs` 运行并设 900 秒上限，随后最多轮询 60 秒等待卸载注册表项。失败时 `cleanupMode: download-uninstall-if-new` 调用已注册卸载器；未完成项保留在失败列表里，`-CleanupFailed` 可重试。
 - `portable-handoff` — 普通用户阶段下载固定 HTTPS PortableApps artifact、校验 SHA-256，然后记录 `manual_required`；绝不调用未经验证的 silent switch。只有显式传 `-LaunchPortableHandoff -PortableAppsRoot <root>` 才会打开已验证的交互安装器；用户完成后，显式传 `-ConfirmPortableHandoff -PortableAppsRoot <root>`，并且预期 launcher 与 core EXE 都存在，才可能记 `completed`。下载缓存位于当前用户 `%LOCALAPPDATA%\WindowsBootstrap\UserPhase\<runId>`；清理绝不删除用户选定的 PortableApps 目标目录。
+- `appinstaller` — 用于没有稳定哈希的滚动 AppInstaller/MSIX 源。需要 `uri`、`packageName` 与 `publisher`，且 `silentInstallArgs` 必须为空。安装器解析 feed、断言包身份/架构/发布者、要求 MSIX 签名由固定发布者签发且为 `Valid`、先安装依赖，最后用 `Get-AppxPackage` 复核。详见 [Dia 小节](#appinstaller-项--dia-browser)。
 - `manual` — 不安装、不下载。记录为 `manual_required` 并附 `reason`，运行继续。
 - 普通用户阶段 — 从非提权终端启动 `Run`/`Resume` 时，先只执行 `executionContext: user` 项，再启动管理员 child。源 phase 必须是 non-admin、session ≥1、Medium Mandatory Level；handoff 根目录和文件必须使用受保护 DACL，且仅 owner 与 `SYSTEM` 可访问。child 要求当前 SID、run ID、profile、时间戳、逐项结果集合，以及覆盖全部选中 manifest 项的 canonical SHA-256 全部匹配；随后 Spotify 必须通过 elevated 侧 `winget list` 实况复核才记录成功。已提权启动时无法安全降权，因此 user 项保持 `manual_required`，不会在错误 token 下运行。
 - 其他模式（WSL、字体、RIME 桥接、输入法、托管 profile）由专门的 bootstrap 函数执行。
@@ -145,9 +146,21 @@ WinGet 项 — 相同静默参数，用 `winget list` 验证，清理 `winget-un
 | Spotify | `Spotify.Spotify` — 仅普通用户阶段，`--scope user` |
 | InputTip | `abgox.InputTip` — 仅普通用户阶段，`--scope user`，便携 EXE |
 
-### 手动项 — `Dia Browser`
+### AppInstaller 项 — `Dia Browser`
 
-The Browser Company 在 Windows 上只提供滚动的 AppInstaller：[`DiaInstaller.exe`](https://releases.diabrowser.com/windows/release/DiaInstaller.exe) 会解析 [`Dia.x64.appinstaller`](https://releases.diabrowser.com/windows/release/Dia.x64.appinstaller)（当前版本 1.9.0.292），而带版本的 MSIX URL 每次发布都会变化。没有 WinGet 包，也没有可固定稳定 SHA-256 的版本化安装器，因此清单把 `Dia Browser` 记为 `manual`，运行时报告 `manual_required`，不声称无人值守安装。请从 [diabrowser.com/windows](https://www.diabrowser.com/windows) 安装；安装器与 MSIX 包均由 The Browser Company 签名。安装后可用 `Get-AppxPackage TheBrowserCompany.Dia` 确认。
+The Browser Company 在 Windows 上只提供滚动的 AppInstaller：[`Dia.x64.appinstaller`](https://releases.diabrowser.com/windows/release/Dia.x64.appinstaller) 当前解析为 1.9.0.292，而带版本的 MSIX URL 每次发布都会变化。没有 WinGet 包，也没有可固定稳定 SHA-256 的版本化安装器，因此该项使用 `mode: appinstaller`，而不是固定直链下载。
+
+信任模型是**签名固定、版本浮动**：
+
+1. 通过 HTTPS 获取 feed，并要求 appinstaller 的主机与该项的 `uri` 一致。
+2. 断言 feed 中 `MainPackage` 的身份：`Name` 精确匹配、`ProcessorArchitecture` 符合声明、`Publisher` DN 包含固定的 `CN=` 组织（子串匹配，因为证书颁发机构会重排 RDN 顺序）。
+3. 要求解析出的 MSIX URL 与 feed 同源，且版本号是合规的点分数字版本。
+4. 下载 MSIX，要求 `Get-AuthenticodeSignature` 报告 `Valid`，并要求签署者主题包含固定的 `CN=`。
+5. 先安装声明的依赖，再用 `-DependencyPath` 与 `-ForceApplicationShutdown` 安装主包，最后用 `Get-AppxPackage` 复核。
+
+框架依赖由各自的厂商签名（例如 `Microsoft.VCLibs.140.00.UWPDesktop` 由 Microsoft 签名），因此只校验签名有效性，绝不套用应用自身的固定发布者。
+
+报告会记录解析出的版本、MSIX SHA-256、签名状态与签署者，因此浮动的安装事后仍可审计，尽管哈希不是准入条件。任一步被拒即 `failed_uncleaned` 且不做任何安装。已存在的包会短路为 `completed` / `Already installed`，bootstrap 绝不在用户背后升级。若部署因 `0x80073D02` 失败（有其他应用占用共享框架），结果为 `manual_required` 并列出需关闭的应用。卸载不在范围内（`cleanupMode: manual`）。
 
 InputTip 是单文件便携 AutoHotkey 程序，通过鼠标指针样式指示当前输入法状态。它的清单项带有 `inputTipConfig` 配置块，因此安装时会一并打开让它真正生效的两项设置：
 

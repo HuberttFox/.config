@@ -113,17 +113,19 @@
     },
     {
       "name": "Dia Browser",
-      "mode": "manual",
-      "version": "manual-review",
+      "mode": "appinstaller",
+      "version": "publisher-rolling",
       "architecture": "x64",
       "silentInstallArgs": [],
       "uninstallCommand": {"type": "manual", "args": []},
       "source": "appinstaller:https://releases.diabrowser.com/windows/release/Dia.x64.appinstaller",
+      "uri": "https://releases.diabrowser.com/windows/release/Dia.x64.appinstaller",
       "homepage": "https://www.diabrowser.com/windows",
-      "checksum": "publisher-signed-appinstaller",
-      "verification": {"type": "appx-package", "command": "TheBrowserCompany.Dia", "args": [], "expected": "Get-AppxPackage shows TheBrowserCompany.Dia after a manual install"},
-      "cleanupMode": "manual",
-      "reason": "The official Windows distribution is a rolling AppInstaller/MSIX feed: DiaInstaller.exe resolves Dia.x64.appinstaller (currently 1.9.0.292) and the versioned MSIX URL changes with every release. There is no WinGet package and no versioned installer with a stable SHA-256, so unattended installation is not claimed."
+      "checksum": "publisher-signed-msix",
+      "publisher": "CN=THE BROWSER COMPANY OF NEW YORK INC.",
+      "packageName": "TheBrowserCompany.Dia",
+      "verification": {"type": "appx-package", "command": "TheBrowserCompany.Dia", "args": [], "expected": "Get-AppxPackage reports TheBrowserCompany.Dia after a signature-verified install"},
+      "cleanupMode": "manual"
     },
     {
       "name": "Raycast",

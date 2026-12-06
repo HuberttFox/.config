@@ -634,14 +634,98 @@ try {
         Assert-Equal ([string]$potPlayer.verification.coreExecutable) 'App\PotPlayer\PotPlayerMini64.exe' 'PotPlayer core executable contract missing'
     }
 
-    Invoke-TestCase 'Dia Browser is a manual AppInstaller item' {
+    Invoke-TestCase 'Dia Browser uses the signature-verified AppInstaller mode' {
         $items = @(Get-BootstrapManifestItems (Join-Path $script:RepoRoot 'windows-bootstrap\packages') @('optional.json'))
         $dia = @($items | Where-Object { $_.name -eq 'Dia Browser' })[0]
         Assert-Test ($null -ne $dia) 'Dia Browser manifest item missing'
-        Assert-Equal ([string]$dia.mode) 'manual' 'Dia Browser must stay manual until a stable unattended contract exists'
-        Assert-Equal ([string]$dia.source) 'appinstaller:https://releases.diabrowser.com/windows/release/Dia.x64.appinstaller' 'Dia Browser AppInstaller source changed'
-        Assert-Test (-not [string]::IsNullOrWhiteSpace([string]$dia.reason)) 'Dia Browser manual reason missing'
+        Assert-Equal ([string]$dia.mode) 'appinstaller' 'Dia Browser must use the AppInstaller provider'
+        Assert-Equal ([string]$dia.uri) 'https://releases.diabrowser.com/windows/release/Dia.x64.appinstaller' 'Dia Browser feed URI changed'
+        Assert-Equal ([string]$dia.packageName) 'TheBrowserCompany.Dia' 'Dia Browser package identity changed'
+        Assert-Test ([string]$dia.publisher -match '^CN=') 'Dia Browser pinned publisher is not a CN'
+        Assert-Test (@($dia.silentInstallArgs).Count -eq 0) 'AppInstaller item must not declare installer arguments'
         Assert-Equal ([string]$dia.verification.type) 'appx-package' 'Dia Browser package verification metadata missing'
+        Assert-Test (-not (Test-BootstrapElevationRequired $true 'Run' $false)) 'elevated Run must not relaunch'
+    }
+
+    Invoke-TestCase 'AppInstaller manifest validation pins identity architecture and publisher' {
+        function New-ManifestXml([string]$Name, [string]$Arch, [string]$Publisher, [string]$Uri) {
+            return [xml]("<AppInstaller Version=`"1.0`"><MainPackage Name=`"$Name`" Version=`"1.9.0.292`" Publisher=`"$Publisher`" ProcessorArchitecture=`"$Arch`" Uri=`"$Uri`" /></AppInstaller>")
+        }
+        $item = [pscustomobject]@{
+            name = 'Dia Browser'; architecture = 'x64'
+            packageName = 'TheBrowserCompany.Dia'
+            publisher = 'CN=THE BROWSER COMPANY OF NEW YORK INC.'
+            uri = 'https://releases.diabrowser.com/windows/release/Dia.x64.appinstaller'
+        }
+        $good = New-ManifestXml 'TheBrowserCompany.Dia' 'x64' 'Eahello@thebrowser.company, CN=THE BROWSER COMPANY OF NEW YORK INC., O=THE BROWSER COMPANY OF NEW YORK INC.' 'https://releases.diabrowser.com/windows/release/1.9.0.292/Dia.x64.msix'
+        $resolved = Test-BootstrapAppInstallerManifest $good $item
+        Assert-Equal ([string]$resolved.packageName) 'TheBrowserCompany.Dia' 'valid manifest was rejected'
+        Assert-Equal ([string]$resolved.version) '1.9.0.292' 'resolved version is wrong'
+        # Publisher DN order changes between CAs; substring matching must survive it.
+        $reordered = New-ManifestXml 'TheBrowserCompany.Dia' 'x64' 'CN=THE BROWSER COMPANY OF NEW YORK INC., O=THE BROWSER COMPANY OF NEW YORK INC.' 'https://releases.diabrowser.com/windows/release/1.9.0.292/Dia.x64.msix'
+        Assert-Test ($null -ne (Test-BootstrapAppInstallerManifest $reordered $item)) 'reordered publisher DN was rejected'
+
+        Test-Throws { Test-BootstrapAppInstallerManifest (New-ManifestXml 'Evil.Co' 'x64' 'Eahello@thebrowser.company, CN=THE BROWSER COMPANY OF NEW YORK INC.' 'https://releases.diabrowser.com/x.msix') $item }
+        Test-Throws { Test-BootstrapAppInstallerManifest (New-ManifestXml 'TheBrowserCompany.Dia' 'arm64' 'Eahello@thebrowser.company, CN=THE BROWSER COMPANY OF NEW YORK INC.' 'https://releases.diabrowser.com/x.msix') $item }
+        Test-Throws { Test-BootstrapAppInstallerManifest (New-ManifestXml 'TheBrowserCompany.Dia' 'x64' 'CN=Somebody Else' 'https://releases.diabrowser.com/x.msix') $item }
+        Test-Throws { Test-BootstrapAppInstallerManifest (New-ManifestXml 'TheBrowserCompany.Dia' 'x64' 'Eahello@thebrowser.company, CN=THE BROWSER COMPANY OF NEW YORK INC.' 'https://evil.example/x.msix') $item }
+        Test-Throws { Test-BootstrapAppInstallerManifest (New-ManifestXml 'TheBrowserCompany.Dia' 'x64' 'Eahello@thebrowser.company, CN=THE BROWSER COMPANY OF NEW YORK INC.' 'http://releases.diabrowser.com/x.msix') $item }
+        Test-Throws { Assert-BootstrapAppInstallerUri 'http://example.test/x.msix' }
+    }
+
+    Invoke-TestCase 'AppInstaller rejects an unsigned package' {
+        $directory = Join-Path $script:TestRoot 'appinstaller-signature'
+        New-Item -ItemType Directory -Path $directory -Force | Out-Null
+        $path = Join-Path $directory 'Dia.x64.msix'
+        [IO.File]::WriteAllText($path, 'not a real package')
+        $signatureBody = $null
+        $existingSignature = Get-Command Get-AuthenticodeSignature -CommandType Function -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($null -ne $existingSignature) { $signatureBody = $existingSignature.ScriptBlock }
+        try {
+            function Get-AuthenticodeSignature { param([string]$LiteralPath) return [pscustomobject]@{ Status = 'NotSigned'; SignerCertificate = $null } }
+            Test-Throws { Assert-BootstrapMsixSignature $path 'CN=THE BROWSER COMPANY OF NEW YORK INC.' }
+            function Get-AuthenticodeSignature { param([string]$LiteralPath) return [pscustomobject]@{ Status = 'HashMismatch'; SignerCertificate = [pscustomobject]@{ Subject = 'CN=THE BROWSER COMPANY OF NEW YORK INC.' } } }
+            Test-Throws { Assert-BootstrapMsixSignature $path 'CN=THE BROWSER COMPANY OF NEW YORK INC.' }
+            function Get-AuthenticodeSignature { param([string]$LiteralPath) return [pscustomobject]@{ Status = 'Valid'; SignerCertificate = [pscustomobject]@{ Subject = 'CN=Somebody Else' } } }
+            Test-Throws { Assert-BootstrapMsixSignature $path 'CN=THE BROWSER COMPANY OF NEW YORK INC.' }
+            function Get-AuthenticodeSignature { param([string]$LiteralPath) return [pscustomobject]@{ Status = 'Valid'; SignerCertificate = [pscustomobject]@{ Subject = 'CN=THE BROWSER COMPANY OF NEW YORK INC., O=THE BROWSER COMPANY OF NEW YORK INC.' } } }
+            $ok = Assert-BootstrapMsixSignature $path 'CN=THE BROWSER COMPANY OF NEW YORK INC.'
+            Assert-Equal ([string]$ok.status) 'Valid' 'valid signature was rejected'
+        } finally {
+            if ($null -ne $signatureBody) { Set-Item Function:\Get-AuthenticodeSignature -Value $signatureBody }
+            else { Remove-Item Function:\Get-AuthenticodeSignature -ErrorAction SilentlyContinue }
+        }
+    }
+
+    Invoke-TestCase 'AppInstaller does not install when the feed is rejected' {
+        $core = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'windows-bootstrap\lib\Bootstrap.Core.ps1'))
+        # Rejection must happen before any Add-AppxPackage call.
+        $rejectIndex = $core.IndexOf('AppInstaller feed rejected')
+        $addIndex = $core.IndexOf('Add-AppxPackage -Path $package.path')
+        Assert-Test ($rejectIndex -ge 0 -and $addIndex -gt $rejectIndex) 'feed rejection must precede installation'
+        $signatureIndex = $core.IndexOf('AppInstaller package rejected')
+        Assert-Test ($signatureIndex -gt 0 -and $addIndex -gt $signatureIndex) 'signature failure must precede installation'
+        Assert-Test ($core -match 'Already installed') 'installed packages must not be reinstalled'
+        Assert-Test ($core -notmatch '(?s)Install-BootstrapAppInstallerApp.*Remove-AppxPackage') 'AppInstaller must not uninstall anything'
+        # Framework dependencies (Microsoft.VCLibs) are signed by their own
+        # publisher, so they must not be checked against the app's pinned CN.
+        $start = $core.IndexOf('function Install-BootstrapAppInstallerApp')
+        $end = $core.IndexOf('function Get-BootstrapPortableHandoffArchivePath')
+        $body = $core.Substring($start, $end - $start)
+        $dependencyBlock = $body.Substring($body.IndexOf('$dependencyPaths = @()'))
+        $dependencyBlock = $dependencyBlock.Substring(0, $dependencyBlock.IndexOf('Add-AppxPackage -Path $package.path'))
+        Assert-Test ($dependencyBlock -notmatch 'Assert-BootstrapMsixSignature') 'dependency must not be pinned to the app publisher'
+    }
+
+    Invoke-TestCase 'AppInstaller dry run performs no download' {
+        $core = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'windows-bootstrap\lib\Bootstrap.Core.ps1'))
+        $start = $core.IndexOf('function Install-BootstrapAppInstallerApp')
+        $end = $core.IndexOf('function Get-BootstrapPortableHandoffArchivePath')
+        Assert-Test ($start -ge 0 -and $end -gt $start) 'AppInstaller installer body is not delimited'
+        $body = $core.Substring($start, $end - $start)
+        $dryIndex = $body.IndexOf("Dry run: AppInstaller package not downloaded")
+        $downloadIndex = $body.IndexOf('Save-BootstrapAppInstallerPackage')
+        Assert-Test ($dryIndex -ge 0 -and $downloadIndex -gt $dryIndex) 'Dry run must return before any download'
     }
 
     Invoke-TestCase 'InputTip is a normal-user portable WinGet item' {

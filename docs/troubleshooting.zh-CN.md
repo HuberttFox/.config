@@ -99,6 +99,17 @@ Previous Windows bootstrap run is unfinished (failed); use -Resume or inspect -R
 
 用户字体必须在 `HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts` 中以**绝对路径**注册。旧版安装器写入的裸文件名会导致字体无法加载，即使文件和注册表值都存在。重跑 bootstrap 会修复这些条目，并在当前会话中注册字体，无需注销。
 
+## AppInstaller 项部署失败
+
+`Dia Browser` 通过滚动的 AppInstaller/MSIX 源安装，失败原因是明确的：
+
+- **`AppInstaller feed rejected`** — feed 不可达、包名/架构与固定身份不符、发布者 DN 不含固定的 `CN=`，或 MSIX URL 非同源 HTTPS。不会安装任何内容；请核实上游，不要改清单去接受不匹配。
+- **`AppInstaller package rejected`** — MSIX 签名不是 `Valid`，或签署者不是固定发布者。不会安装。
+- **`Add-AppxPackage failed … 0x80073D02`** — 其他 Store 应用占用了共享框架。结果为 `manual_required` 并列出这些应用；关闭后重跑。provider 已传 `-ForceApplicationShutdown`，仍然失败通常意味着有拒绝关闭的用户进程。
+- **`Already installed`** — 重跑时的预期结果；bootstrap 绝不升级已存在的包。
+
+成功运行会在 `report.json` 中记录解析出的版本、MSIX SHA-256、签名状态与签署者，因此浮动安装事后仍可审计。
+
 ## Windows bootstrap 锁竞争
 
 `bootstrap.lock` 与 `install.lock` 文件可能在运行结束后继续存在于磁盘上，这是预期行为：只有持有句柄期间锁才是独占的，后续运行会复用同一路径。若获取锁失败，应等待另一个 bootstrap 进程退出后重试，不要删除锁文件来强行推进。

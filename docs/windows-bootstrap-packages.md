@@ -18,7 +18,7 @@ Every manifest item must define the full contract below, or the installer throws
 | Field | Purpose |
 | --- | --- |
 | `name` | Component name used in state and report |
-| `mode` | `winget`, `download`, `portable-handoff`, `wsl`, `font`, `rime`, `input-method`, `powershell-profile`, or `manual` |
+| `mode` | `winget`, `download`, `portable-handoff`, `appinstaller`, `wsl`, `font`, `rime`, `input-method`, `powershell-profile`, or `manual` |
 | `version` | Version policy (`winget-latest-stable`, a pinned release, or `manual-review`) |
 | `architecture` | `x64` or `all` |
 | `silentInstallArgs` | Array of non-interactive arguments |
@@ -45,6 +45,7 @@ Mode behavior:
 - Timeout — WinGet installs and uninstalls run under bounded timeouts (900 s install, 300 s uninstall). A stalled process tree is killed and recorded as a failure instead of blocking the run.
 - `download` — pinned direct download. The installer runs with `silentInstallArgs` under a 900 s timeout, then the component polls the uninstall registry for up to 60 s. On failure, `cleanupMode: download-uninstall-if-new` runs the registered uninstaller; an incomplete attempt is kept in the failed list so `-CleanupFailed` can retry.
 - `portable-handoff` — normal-user phase downloads the pinned HTTPS PortableApps artifact, checks SHA-256, and records `manual_required`. It never invokes an unverified silent switch. `-LaunchPortableHandoff -PortableAppsRoot <root>` explicitly opens the verified interactive installer; after the user finishes it, `-ConfirmPortableHandoff -PortableAppsRoot <root>` requires the expected launcher and core executable before a `completed` result is possible. Download cache is under the current user's `%LOCALAPPDATA%\WindowsBootstrap\UserPhase\<runId>` and cleanup never removes the selected PortableApps destination.
+- `appinstaller` — rolling AppInstaller/MSIX feeds where no stable hash exists. Requires `uri`, `packageName` and `publisher`; `silentInstallArgs` must be empty. The feed is parsed, the package identity/architecture/publisher are asserted, the MSIX signature must be `Valid` from the pinned publisher, dependencies are installed first, and `Get-AppxPackage` confirms the result. See [the Dia section](#appinstaller-item--dia-browser).
 - `manual` — nothing is installed or downloaded. The item is recorded as `manual_required` with its `reason`, and the run continues.
 - Normal-user phase — a non-elevated `Run`/`Resume` first runs only manifest items with `executionContext: user`, then starts the administrator child. The source phase must be non-admin, session ≥1, and Medium Mandatory Level; the handoff root and file must have protected owner-and-SYSTEM-only DACLs. The child requires the current SID, run ID, profile, fresh timestamp, exact result set, and a canonical SHA-256 fingerprint of every selected manifest item, then live-verifies Spotify with `winget list` before recording success. Starting already elevated cannot downgrade its token, so user-context items remain `manual_required` rather than being run incorrectly.
 - Non-WinGet modes are executed by dedicated bootstrap functions (WSL, font, RIME bridge, input method, managed profiles).
@@ -144,9 +145,21 @@ WinGet items — same silent arguments, verify via `winget list`, cleanup `winge
 | Spotify | `Spotify.Spotify` — normal-user phase only, `--scope user` |
 | InputTip | `abgox.InputTip` — normal-user phase only, `--scope user`, portable EXE |
 
-### Manual item — `Dia Browser`
+### AppInstaller item — `Dia Browser`
 
-The Browser Company publishes only a rolling AppInstaller for Windows: [`DiaInstaller.exe`](https://releases.diabrowser.com/windows/release/DiaInstaller.exe) resolves [`Dia.x64.appinstaller`](https://releases.diabrowser.com/windows/release/Dia.x64.appinstaller) (currently version 1.9.0.292), and the versioned MSIX URL changes with every release. There is no WinGet package and no versioned installer with a stable SHA-256, so the manifest records `Dia Browser` as `manual` and a run reports `manual_required` instead of claiming an unattended install. Install from [diabrowser.com/windows](https://www.diabrowser.com/windows); the installer and MSIX package are signed by The Browser Company. Afterwards, `Get-AppxPackage TheBrowserCompany.Dia` confirms the package.
+The Browser Company publishes only a rolling AppInstaller for Windows: [`Dia.x64.appinstaller`](https://releases.diabrowser.com/windows/release/Dia.x64.appinstaller) currently resolves to version 1.9.0.292, and the versioned MSIX URL changes with every release. There is no WinGet package and no versioned installer with a stable SHA-256, so the item uses `mode: appinstaller` instead of a pinned download.
+
+The trust model is **pinned publisher, floating version**:
+
+1. Fetch the feed over HTTPS and require the appinstaller's host to match the item's `uri`.
+2. Assert the feed's `MainPackage` identity: exact `Name`, the declared `ProcessorArchitecture`, and a `Publisher` DN that contains the pinned `CN=` organization (substring match, because certificate authorities reorder RDN segments).
+3. Require the resolved MSIX URL to be same-origin with the feed and to carry a rooted semantic version.
+4. Download the MSIX, require `Get-AuthenticodeSignature` to report `Valid`, and require the signer subject to contain the pinned `CN=`.
+5. Install declared dependencies first, then the main package with `-DependencyPath` and `-ForceApplicationShutdown`, and confirm with `Get-AppxPackage`.
+
+Framework dependencies are signed by their own vendor (for example `Microsoft.VCLibs.140.00.UWPDesktop` by Microsoft), so they are checked for a valid signature only — never against the app's pinned publisher.
+
+The reported details record the resolved version, the MSIX SHA-256, the signature status and the signer, so a floating install is auditable after the fact even though the hash is not an admission criterion. Rejection at any step is `failed_uncleaned` and nothing is installed. An existing package short-circuits to `completed` / `Already installed`, so the bootstrap never upgrades behind the user. If deployment fails with `0x80073D02` (apps holding the shared framework), the result is `manual_required` with the list of apps to close. Uninstall stays out of scope (`cleanupMode: manual`).
 
 InputTip is a single-file portable AutoHotkey program that indicates the active input-method state through the mouse cursor. Its manifest entry carries an `inputTipConfig` block, so installing it also enables the two settings that make it useful:
 

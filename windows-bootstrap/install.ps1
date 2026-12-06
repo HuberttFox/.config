@@ -198,6 +198,7 @@ function Get-BootstrapPackageResultProfile([string]$SelectedProfile, $Item, [Val
         'powershell-profile' { return 'core' }
         'rime' { return 'core' }
         'input-method' { return 'core' }
+        'appinstaller' { return 'optional' }
         'manual' { return 'optional' }
         'portable-handoff' { return 'optional' }
         default { return 'unknown' }
@@ -246,6 +247,7 @@ function Invoke-BootstrapPackageProvider(
         'powershell-profile' { return Install-BootstrapPowerShellConfig $Context }
         'rime' { return Invoke-BootstrapRime $Context -SkipRime:$SkipRime }
         'input-method' { return Configure-BootstrapMintInputMethod $Context }
+        'appinstaller' { return Install-BootstrapAppInstallerApp $Context $Item }
         'manual' { return [pscustomobject]@{ status = 'manual_required'; message = [string](Get-BootstrapObjectProperty $Item 'reason'); details = $Item } }
         'portable-handoff' {
             return [pscustomobject]@{ status = 'manual_required'; message = 'PortableApps handoff requires the normal-user phase'; details = $Item }

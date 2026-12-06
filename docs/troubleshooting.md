@@ -99,6 +99,17 @@ The previous run did not finish. Inspect `-Report`, fix the reported component, 
 
 Per-user fonts must be registered under `HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts` **with the absolute file path**. A bare filename — what earlier installer builds wrote — leaves the font unloadable even though the file and the registry value both exist. Rerunning the bootstrap repairs those entries and registers the fonts in the current session, so no logoff is required.
 
+## AppInstaller item fails to deploy
+
+`Dia Browser` installs through the rolling AppInstaller/MSIX feed. Failures are explicit:
+
+- **`AppInstaller feed rejected`** — the feed was unreachable, the package name/architecture did not match the pinned identity, the publisher DN did not contain the pinned `CN=`, or the MSIX URL was not same-origin over HTTPS. Nothing is installed; check upstream, do not edit the manifest to accept a mismatch.
+- **`AppInstaller package rejected`** — the MSIX signature is not `Valid` or the signer is not the pinned publisher. Nothing is installed.
+- **`Add-AppxPackage failed … 0x80073D02`** — other Store apps hold the shared framework. The result is `manual_required` and lists them; close those apps and rerun. The provider already passes `-ForceApplicationShutdown`, so remaining cases mean a user process that refuses to close.
+- **`Already installed`** — expected on a rerun; the bootstrap never upgrades an existing package.
+
+A successful run records the resolved version, MSIX SHA-256, signature status and signer in `report.json`, so a floating install is auditable after the fact.
+
 ## Windows bootstrap lock contention
 
 `bootstrap.lock` and `install.lock` paths may remain on disk after a run. Persistence is expected: the lock is exclusive only while a handle is held, and a later run reuses the same path. If acquisition fails, wait for the other bootstrap process to exit and retry; do not delete the lock file to force progress.

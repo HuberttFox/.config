@@ -2261,6 +2261,15 @@ function Get-BootstrapManifestItems([string]$ManifestDirectory, [string[]]$Files
                 throw "User-context WinGet item requires --scope user: $($item.name)"
             }
             if ($item.mode -eq 'manual' -and [string]::IsNullOrWhiteSpace([string](Get-BootstrapObjectProperty $item 'reason'))) { throw "Manual item has no reason: $($item.name)" }
+            if ($item.mode -eq 'appinstaller') {
+                $feedUri = [string](Get-BootstrapObjectProperty $item 'uri')
+                if ([string]::IsNullOrWhiteSpace($feedUri) -or $feedUri -notmatch '(?i)^https://') { throw "AppInstaller item has no HTTPS uri: $($item.name)" }
+                if ([string]::IsNullOrWhiteSpace([string](Get-BootstrapObjectProperty $item 'packageName'))) { throw "AppInstaller item has no packageName: $($item.name)" }
+                if ([string]::IsNullOrWhiteSpace([string](Get-BootstrapObjectProperty $item 'publisher'))) { throw "AppInstaller item has no publisher: $($item.name)" }
+                # The feed decides the download and switches; arbitrary extra
+                # arguments would bypass that contract.
+                if (@($item.silentInstallArgs).Count -ne 0) { throw "AppInstaller item must not declare installer arguments: $($item.name)" }
+            }
             $locationSupport = [string](Get-BootstrapObjectProperty $item 'locationSupport')
             if (-not [string]::IsNullOrWhiteSpace($locationSupport) -and $locationSupport -notin @('inno', 'msi', 'nsis', 'exe', 'portable', 'none')) { throw "Unsupported install location type for $($item.name): $locationSupport" }
             if ($item.mode -eq 'download') {
@@ -3370,6 +3379,196 @@ function Install-BootstrapDownloadApp($Context, $Item) {
     return [pscustomobject]@{ status = $status; message = "Installer failed (exit $($result.ExitCode)); cleanup=$cleanup"; details = [pscustomobject]$details }
 }
 
+function Assert-BootstrapAppInstallerUri([string]$Uri) {
+    if ([string]::IsNullOrWhiteSpace($Uri)) { throw 'AppInstaller URI is missing' }
+    if ($Uri -notmatch '(?i)^https://') { throw "AppInstaller URI must use HTTPS: $Uri" }
+    try { return [Uri]$Uri } catch { throw "AppInstaller URI is invalid: $Uri" }
+}
+
+function Test-BootstrapAppInstallerManifest($Manifest, $Item) {
+    # Rolling AppInstaller feeds carry no stable SHA-256, so the trust decision
+    # is: same-origin HTTPS, exact package identity, expected architecture, and a
+    # publisher DN that contains the pinned organization. The DN is matched as a
+    # substring because certificate authorities reorder RDN segments.
+    if ($null -eq $Manifest -or $null -eq $Manifest.PSObject.Properties['AppInstaller']) {
+        throw 'AppInstaller manifest has no AppInstaller root element'
+    }
+    $root = $Manifest.AppInstaller
+    $main = $root.MainPackage
+    if ($null -eq $main) { throw 'AppInstaller manifest has no MainPackage element' }
+    $expectedName = [string](Get-BootstrapObjectProperty $Item 'packageName')
+    $expectedPublisher = [string](Get-BootstrapObjectProperty $Item 'publisher')
+    $expectedArchitecture = [string](Get-BootstrapObjectProperty $Item 'architecture')
+    if ([string]::IsNullOrWhiteSpace($expectedName)) { throw 'AppInstaller item has no packageName' }
+    if ([string]::IsNullOrWhiteSpace($expectedPublisher)) { throw 'AppInstaller item has no publisher' }
+    $actualName = [string]$main.Name
+    if ($actualName -cne $expectedName) { throw "AppInstaller package name mismatch: expected $expectedName, got $actualName" }
+    $actualArchitecture = [string]$main.ProcessorArchitecture
+    if (-not [string]::IsNullOrWhiteSpace($expectedArchitecture) -and $expectedArchitecture -ne 'all' -and $actualArchitecture -ine $expectedArchitecture) {
+        throw "AppInstaller architecture mismatch: expected $expectedArchitecture, got $actualArchitecture"
+    }
+    $actualPublisher = [string]$main.Publisher
+    if ($actualPublisher.IndexOf($expectedPublisher, [StringComparison]::OrdinalIgnoreCase) -lt 0) {
+        throw "AppInstaller publisher is not the pinned organization: $actualPublisher"
+    }
+    $packageUri = Assert-BootstrapAppInstallerUri ([string]$main.Uri)
+    $feedUri = Assert-BootstrapAppInstallerUri ([string](Get-BootstrapObjectProperty $Item 'uri'))
+    if ($packageUri.Host -ine $feedUri.Host -or $packageUri.Scheme -ine $feedUri.Scheme) {
+        throw "AppInstaller package URL is not same-origin with the feed: $($packageUri.AbsoluteUri)"
+    }
+    $mainVersion = [string]$main.Version
+    if ($mainVersion -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') { throw "AppInstaller package version is invalid: $mainVersion" }
+    $dependencies = @()
+    $dependencyNode = Get-BootstrapObjectProperty $root 'Dependencies'
+    $dependencyPackages = Get-BootstrapObjectProperty $dependencyNode 'Package'
+    if ($null -ne $dependencyPackages) {
+        foreach ($dependency in @($dependencyPackages)) {
+            $dependencyUri = [string]$dependency.Uri
+            if ([string]::IsNullOrWhiteSpace($dependencyUri)) { continue }
+            $resolved = Assert-BootstrapAppInstallerUri $dependencyUri
+            if ($resolved.Host -ine $feedUri.Host) { throw "AppInstaller dependency is not same-origin: $dependencyUri" }
+            $dependencies += [pscustomobject]@{ name = [string]$dependency.Name; version = [string]$dependency.Version; uri = $resolved.AbsoluteUri }
+        }
+    }
+    return [pscustomobject]@{
+        packageName = $actualName
+        version = $mainVersion
+        architecture = $actualArchitecture
+        publisher = $actualPublisher
+        packageUri = $packageUri.AbsoluteUri
+        dependencies = $dependencies
+    }
+}
+
+function Save-BootstrapAppInstallerPackage($Context, $Item, [string]$Uri, [string]$Kind = 'package') {
+    # Each download lands in a per-item cache directory; the leaf name is
+    # validated so a crafted feed cannot escape the directory.
+    $name = ([string](Get-BootstrapObjectProperty $Item 'name') -replace '[^A-Za-z0-9._-]', '_')
+    if ([string]::IsNullOrWhiteSpace($name)) { throw 'AppInstaller item has no safe name' }
+    $folder = Assert-BootstrapPlainPath (Join-Path (Join-Path $Context.StateRoot 'downloads') $name)
+    $folder = Ensure-BootstrapPlainDirectory $folder
+    $leaf = [IO.Path]::GetFileName((Assert-BootstrapAppInstallerUri $Uri).AbsolutePath)
+    if ([string]::IsNullOrWhiteSpace($leaf) -or $leaf -notmatch '^[A-Za-z0-9._-]+$') {
+        throw "AppInstaller $Kind has an unsafe file name: $Uri"
+    }
+    $file = Assert-BootstrapPlainPath (Join-Path $folder $leaf)
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+        Invoke-WebRequest -Uri $Uri -OutFile "$file.download" -UseBasicParsing -ErrorAction Stop
+        Move-Item -LiteralPath "$file.download" -Destination $file -Force
+    }
+    return [pscustomobject]@{ path = $file; sha256 = (Get-BootstrapFileSha256 $file); uri = $Uri }
+}
+
+function Assert-BootstrapMsixSignature([string]$Path, [string]$ExpectedSubject) {
+    $signature = Get-AuthenticodeSignature -LiteralPath $Path -ErrorAction Stop
+    if ([string]$signature.Status -ne 'Valid') { throw "AppInstaller package signature is not valid: $($signature.Status)" }
+    $subject = ''
+    if ($null -ne $signature.SignerCertificate) { $subject = [string]$signature.SignerCertificate.Subject }
+    if ([string]::IsNullOrWhiteSpace($subject)) { throw 'AppInstaller package signer certificate is missing' }
+    if ($subject.IndexOf($ExpectedSubject, [StringComparison]::OrdinalIgnoreCase) -lt 0) {
+        throw "AppInstaller package signer is not the pinned publisher: $subject"
+    }
+    return [pscustomobject]@{ status = 'Valid'; subject = $subject }
+}
+
+function Get-BootstrapInstalledAppxPackage([string]$Name) {
+    if (-not (Get-Command Get-AppxPackage -ErrorAction SilentlyContinue)) { return $null }
+    $package = Get-AppxPackage -Name $Name -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -eq $package) { return $null }
+    return [pscustomobject]@{ Name = [string]$package.Name; Version = [string]$package.Version; Publisher = [string]$package.Publisher }
+}
+
+function Install-BootstrapAppInstallerApp($Context, $Item) {
+    $packageName = [string](Get-BootstrapObjectProperty $Item 'packageName')
+    if ([string]::IsNullOrWhiteSpace($packageName)) {
+        return [pscustomobject]@{ status = 'manual_required'; message = 'AppInstaller item has no packageName'; details = $Item }
+    }
+    $expectedPublisher = [string](Get-BootstrapObjectProperty $Item 'publisher')
+    $existing = Get-BootstrapInstalledAppxPackage $packageName
+    if ($null -ne $existing) {
+        # Same semantics as the WinGet provider: never upgrade behind the user.
+        return [pscustomobject]@{ status = 'completed'; message = 'Already installed'; details = @{ packageName = $packageName; version = $existing.Version; before = $true; installed = $false } }
+    }
+    if ($Context.DryRun) {
+        return [pscustomobject]@{ status = 'skipped'; message = 'Dry run: AppInstaller package not downloaded'; details = @{ packageName = $packageName; dryRun = $true } }
+    }
+    $feedUri = [string](Get-BootstrapObjectProperty $Item 'uri')
+    try {
+        $feed = Assert-BootstrapAppInstallerUri $feedUri
+        $raw = (Invoke-WebRequest -Uri $feed.AbsoluteUri -UseBasicParsing -ErrorAction Stop).Content
+        if ($raw -is [byte[]]) { $raw = [Text.Encoding]::UTF8.GetString($raw) }
+        $manifest = [xml]$raw
+        $resolved = Test-BootstrapAppInstallerManifest $manifest $Item
+    } catch {
+        return [pscustomobject]@{ status = 'failed_uncleaned'; message = "AppInstaller feed rejected: $($_.Exception.Message)"; details = @{ uri = $feedUri } }
+    }
+    $details = [ordered]@{
+        packageName = $resolved.packageName
+        version = $resolved.version
+        architecture = $resolved.architecture
+        publisher = $resolved.publisher
+        packageUri = $resolved.packageUri
+    }
+    try {
+        $package = Save-BootstrapAppInstallerPackage $Context $Item $resolved.packageUri 'package'
+        $details.packagePath = $package.path
+        $details.packageSha256 = $package.sha256
+        $signature = Assert-BootstrapMsixSignature $package.path $expectedPublisher
+        $details.signature = $signature.status
+        $details.signer = $signature.subject
+    } catch {
+        return [pscustomobject]@{ status = 'failed_uncleaned'; message = "AppInstaller package rejected: $($_.Exception.Message)"; details = [pscustomobject]$details }
+    }
+    # Dependencies are framework packages signed by their own publisher
+    # (Microsoft.VCLibs by Microsoft, for example), so they are validated by
+    # signature validity only - never against the app's pinned publisher.
+    $dependencyPaths = @()
+    foreach ($dependency in @($resolved.dependencies)) {
+        try {
+            $saved = Save-BootstrapAppInstallerPackage $Context $Item $dependency.uri 'dependency'
+            $dependencySignature = Get-AuthenticodeSignature -LiteralPath $saved.path -ErrorAction Stop
+            if ([string]$dependencySignature.Status -ne 'Valid') {
+                throw "dependency signature is not valid: $($dependencySignature.Status)"
+            }
+            $dependencyPaths += $saved.path
+            if ($null -eq (Get-BootstrapInstalledAppxPackage $dependency.name)) {
+                Add-AppxPackage -Path $saved.path -ErrorAction Stop
+            }
+        } catch {
+            return [pscustomobject]@{ status = 'failed_uncleaned'; message = "AppInstaller dependency failed ($($dependency.name)): $($_.Exception.Message)"; details = [pscustomobject]$details }
+        }
+    }
+    try {
+        # ForceApplicationShutdown lets the deployment close the apps that hold
+        # the shared framework; without it MSIX fails with 0x80073D02 and lists
+        # those apps. It only closes the blocking apps, not the whole session.
+        if ($dependencyPaths.Count -gt 0) {
+            Add-AppxPackage -Path $package.path -DependencyPath $dependencyPaths -ForceApplicationShutdown -ErrorAction Stop
+        } else {
+            Add-AppxPackage -Path $package.path -ForceApplicationShutdown -ErrorAction Stop
+        }
+    } catch {
+        $reason = $_.Exception.Message
+        if ($reason -match '0x80073D02') {
+            return [pscustomobject]@{
+                status = 'manual_required'
+                message = 'Dia could not be installed because apps holding the shared framework are in use; close Microsoft Store apps (Widgets, Phone Link, Raycast, …) and rerun. ' + $reason
+                details = [pscustomobject]$details
+            }
+        }
+        return [pscustomobject]@{ status = 'failed_uncleaned'; message = "Add-AppxPackage failed: $reason"; details = [pscustomobject]$details }
+    }
+    $installed = Get-BootstrapInstalledAppxPackage $packageName
+    if ($null -eq $installed) {
+        return [pscustomobject]@{ status = 'failed_uncleaned'; message = 'AppInstaller package installed but Get-AppxPackage does not report it'; details = [pscustomobject]$details }
+    }
+    $details.installedVersion = $installed.Version
+    $details.installedAt = [DateTime]::UtcNow.ToString('o')
+    $Context.State.installedDownloads = @($Context.State.installedDownloads) + [pscustomobject]@{ name = [string]$Item.name; packageName = $packageName; version = $installed.Version; sha256 = $package.sha256; at = $details.installedAt }
+    Save-BootstrapContext $Context
+    return [pscustomobject]@{ status = 'completed'; message = "Installed and verified: $($installed.Version)"; details = [pscustomobject]$details }
+}
+
 function Get-BootstrapPortableHandoffArchivePath([string]$StateRoot, $Item, [switch]$EnsureDirectory) {
     $uri = [Uri]([string](Get-BootstrapObjectProperty $Item 'url'))
     $leaf = [IO.Path]::GetFileName($uri.AbsolutePath)
@@ -3911,6 +4110,7 @@ function Test-BootstrapComponentStillComplete($Context, $Item) {
             }
             'font' { return (Test-BootstrapFontCompletion $Context $result) }
             'download' { return (Test-BootstrapDownloadCompletion $result) }
+            'appinstaller' { return ($null -ne (Get-BootstrapInstalledAppxPackage ([string](Get-BootstrapObjectProperty $Item 'packageName')))) }
             'portable-handoff' { return (Test-BootstrapPortableHandoffCompletion $Context $Item $result) }
             'powershell-profile' { return (Test-BootstrapPowerShellProfileCompletion $Context) }
             'rime' { return (Test-BootstrapRimeCompletion $result) }
