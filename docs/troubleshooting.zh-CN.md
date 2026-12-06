@@ -99,6 +99,12 @@ Previous Windows bootstrap run is unfinished (failed); use -Resume or inspect -R
 
 用户字体必须在 `HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts` 中以**绝对路径**注册。旧版安装器写入的裸文件名会导致字体无法加载，即使文件和注册表值都存在。重跑 bootstrap 会修复这些条目，并在当前会话中注册字体，无需注销。
 
+## Mint 输入法报 “Chinese language is not present”
+
+`Get-WinUserLanguageList` 可能把多个语言合并成一条，其 `LanguageTag` 是 `en-US zh-Hans-CN` 这样的拼接字符串。用 `^zh` 去匹配该字符串会失败，导致旧版安装器在配置正确的机器上误报缺少中文语言。修复后的快照会先拆分标签列表，再逐个匹配。
+
+Weasel 的 TIP 同时接受两种注册形式：Weasel 0.17.4 写入的 GUID 形式 `0804:{A3F4CDED-B1E9-41EE-9CA6-7B4D0DE6CB0A}{…}`，以及扁平的 `0804:E02…0804`。运行会把 `Get-WinDefaultInputMethodOverride` 设为检测到的 TIP；可用该 cmdlet 验证，其 `Description` 应显示 `Chinese (Simplified, Mainland China) - Weasel`。
+
 ## AppInstaller 项部署失败
 
 `Dia Browser` 通过滚动的 AppInstaller/MSIX 源安装，失败原因是明确的：

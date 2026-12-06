@@ -99,6 +99,12 @@ The previous run did not finish. Inspect `-Report`, fix the reported component, 
 
 Per-user fonts must be registered under `HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts` **with the absolute file path**. A bare filename — what earlier installer builds wrote — leaves the font unloadable even though the file and the registry value both exist. Rerunning the bootstrap repairs those entries and registers the fonts in the current session, so no logoff is required.
 
+## Mint input method reports "Chinese language is not present"
+
+`Get-WinUserLanguageList` can merge languages into one entry whose `LanguageTag` is a joined string such as `en-US zh-Hans-CN`. Matching that string with `^zh` fails, so earlier builds reported a missing Chinese language on a correctly configured host. Fixed snapshots split the tag list and match each tag individually.
+
+The Weasel tip is also accepted in both registration shapes: the GUID-keyed form `0804:{A3F4CDED-B1E9-41EE-9CA6-7B4D0DE6CB0A}{…}` written by Weasel 0.17.4, and the flat `0804:E02…0804` form. A run now sets `Get-WinDefaultInputMethodOverride` to the detected tip; verify with that cmdlet, whose `Description` should read `Chinese (Simplified, Mainland China) - Weasel`.
+
 ## AppInstaller item fails to deploy
 
 `Dia Browser` installs through the rolling AppInstaller/MSIX feed. Failures are explicit:

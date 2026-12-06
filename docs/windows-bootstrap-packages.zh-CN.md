@@ -94,7 +94,7 @@ snapshot。见 [Windows Bootstrap 扩展](windows-bootstrap-extensions.zh-CN.md)
 | WSL 2 + Ubuntu LTS | `wsl` | `wsl --install --distribution Ubuntu-24.04 --no-launch`，再设默认版本 2 | `wsl --list --verbose`：Ubuntu 发行版存在且为 version 2 | manual — 依赖 Windows servicing；需要重启时 bootstrap 注册一次性登录恢复任务并 `-Resume` 续跑。固件虚拟化被关闭或缺少 `VirtualMachinePlatform` 功能时，报告为 `manual_required` 并给出具体原因，而不是笼统的安装失败 |
 | JetBrains Mono Nerd Font | `font` | 固定 `v3.5.1` 发布包，`sha256:fab782a66f7d3019da64f6572db9fc5d3a4bcb19f9fa13e2d8a62e3693d6396e` | 选中的 TTF 文件位于 `%LOCALAPPDATA%\Microsoft\Windows\Fonts`，且每个都在 `HKCU\...\Fonts` 中以**绝对路径**注册 | owned-files-only |
 | Mint RIME | `rime` | 调 `windows/install.ps1 -InitialProfile mint -DeployMode Quiet -NoRaycast` | 本次调用新写出的 `install-report.json`（时间窗 + SHA-256）、**ice、mint、moqi 三个方案**均为 `completed`、根目录/Junction 匹配 | manual |
-| Mint 默认输入法 | `input-method` | 当前用户语言列表 | 预期 TIP（`0804:E02\d+0804`）存在、英文项保留、API 可用时设置默认输入法 | manual |
+| Mint 默认输入法 | `input-method` | 当前用户语言列表 | 存在 Weasel TIP（GUID `{A3F4CDED-…}` 或扁平 `0804:E02…0804` 两种形式），英文项保留，默认输入法覆盖项指向该 TIP | manual |
 | PowerShell profiles | `powershell-profile` | [`windows-bootstrap/config/powershell/profile.ps1`](../windows-bootstrap/config/powershell/profile.ps1) 受管区块 | Windows PowerShell 5.1 与 PowerShell 7 profile 文件中都存在精确的受管区块 | backup-restore |
 
 WSL 检测会刻意信任 `Win32_ComputerSystem.HypervisorPresent`：一旦 Hyper-V 或基于虚拟化的安全接管了 CPU，`Win32_Processor.VirtualizationFirmwareEnabled` 就会报 `False`，即使虚拟化其实可用；只看这个标志会把健康的机器误判成「需要进 BIOS 开 VT-x」。当 DISM PowerShell 模块不可用（部分机器上会报 `Class not registered`）时，改为从 `dism.exe /online /get-features /format:table` 读取 `VirtualMachinePlatform` 状态。

@@ -3878,7 +3878,34 @@ function Get-BootstrapLanguageSnapshot {
     $command = Get-Command Get-WinUserLanguageList -ErrorAction SilentlyContinue
     if (-not $command) { return $null }
     $list = @(Get-WinUserLanguageList)
-    return @($list | ForEach-Object { [pscustomobject]@{ LanguageTag = [string]$_.LanguageTag; InputMethodTips = @($_.InputMethodTips) } })
+    return @($list | ForEach-Object {
+        $tags = @([string]$_.LanguageTag -split '[\s,]+' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+        [pscustomobject]@{
+            LanguageTag = [string]$_.LanguageTag
+            # Windows can merge several tags into one entry ("en-US zh-Hans-CN"),
+            # so callers must match a single tag, not the joined string.
+            LanguageTags = $tags
+            InputMethodTips = @($_.InputMethodTips)
+        }
+    })
+}
+
+function Test-BootstrapLanguageTagPresent($Snapshot, [string]$Pattern) {
+    # An entry holds one or more space/comma separated tags; match any of them.
+    foreach ($entry in @($Snapshot)) {
+        if ($null -eq $entry) { continue }
+        $tags = @(Get-BootstrapObjectProperty $entry 'LanguageTags' |
+            Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+        if ($tags.Count -eq 0) {
+            # Older snapshots (and hand-built callers) only carry LanguageTag.
+            $tags = @(([string](Get-BootstrapObjectProperty $entry 'LanguageTag')) -split '[\s,]+' |
+                Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+        }
+        foreach ($tag in $tags) {
+            if ([string]$tag -match $Pattern) { return $true }
+        }
+    }
+    return $false
 }
 
 function Configure-BootstrapMintInputMethod($Context) {
@@ -3895,10 +3922,15 @@ function Configure-BootstrapMintInputMethod($Context) {
     Save-BootstrapContext $Context
     $rimeTip = $null
     $expectedTip = '0804:E0210804'
-    $hasChinese = @($before | Where-Object { $_.LanguageTag -match '(?i)^zh' }).Count -gt 0
+    $hasChinese = Test-BootstrapLanguageTagPresent $before '(?i)^zh'
+    # Weasel registers as a GUID-keyed TIP ("0804:{A3F4CDED-...}{...}"), while
+    # some builds expose the flat "0804:E02xxxxx0804" form. Accept both: match a
+    # zh-Hans tip that is not the Microsoft Pinyin IME.
     $rimeEntry = @($before | ForEach-Object {
         foreach ($tip in @($_.InputMethodTips)) {
-            if ([string]$tip -match '(?i)^0804:E02\d+0804$') { [pscustomobject]@{ Tip = [string]$tip } }
+            $value = [string]$tip
+            if ($value -match '(?i)^0804:E02\d+0804$') { [pscustomobject]@{ Tip = $value } }
+            elseif ($value -match '(?i)^0804:\{A3F4CDED-B1E9-41EE-9CA6-7B4D0DE6CB0A\}') { [pscustomobject]@{ Tip = $value } }
         }
     } | Select-Object -First 1)
     if ($rimeEntry.Count -gt 0) { $rimeTip = [string]$rimeEntry[0].Tip }
@@ -3912,8 +3944,7 @@ function Configure-BootstrapMintInputMethod($Context) {
     }
     Set-WinDefaultInputMethodOverride -InputTip $rimeTip -ErrorAction Stop
     $after = Get-BootstrapLanguageSnapshot
-    $english = @($after | Where-Object { $_.LanguageTag -match '(?i)^en' }).Count -gt 0
-    if (-not $english) { return [pscustomobject]@{ status = 'manual_required'; message = 'Mint became available, but no English language entry was found; no existing entry was removed'; details = @{ after = $after } } }
+    if (-not (Test-BootstrapLanguageTagPresent $after '(?i)^en')) { return [pscustomobject]@{ status = 'manual_required'; message = 'Mint became available, but no English language entry was found; no existing entry was removed'; details = @{ after = $after } } }
     return [pscustomobject]@{ status = 'completed'; message = 'Mint/Weasel set as default Chinese input method; English entry preserved'; details = @{ inputTip = $rimeTip; before = $before; after = $after } }
 }
 
@@ -4045,7 +4076,7 @@ function Test-BootstrapInputMethodCompletion($Result) {
                 if ([string]$tip -ieq $inputTip) { $_ }
             }
         }).Count -gt 0
-        $hasEnglish = @($current | Where-Object { $_.LanguageTag -match '(?i)^en' }).Count -gt 0
+        $hasEnglish = Test-BootstrapLanguageTagPresent $current '(?i)^en'
         if (-not $hasTip -or -not $hasEnglish) { return $false }
         $getDefault = Get-Command Get-WinDefaultInputMethodOverride -ErrorAction SilentlyContinue
         if ($null -ne $getDefault) {

@@ -1497,6 +1497,27 @@ try {
     }
 
 
+    Invoke-TestCase 'language snapshot matches tags inside a merged entry' {
+        # Windows returns one entry whose LanguageTag is "en-US zh-Hans-CN"; a
+        # ^zh match against the joined string fails, which made the input-method
+        # step report "Chinese language is not present" on a Chinese host.
+        $snapshot = @([pscustomobject]@{
+            LanguageTag = 'en-US zh-Hans-CN'
+            LanguageTags = @([string]'en-US zh-Hans-CN' -split '[\s,]+' | Where-Object { $_ })
+            InputMethodTips = @('0409:00000409', '0804:{A3F4CDED-B1E9-41EE-9CA6-7B4D0DE6CB0A}{3D02CAB6-2B8E-4781-BA20-1C9267529467}')
+        })
+        Assert-Test (Test-BootstrapLanguageTagPresent $snapshot '(?i)^zh') 'merged Chinese tag was not detected'
+        Assert-Test (Test-BootstrapLanguageTagPresent $snapshot '(?i)^en') 'merged English tag was not detected'
+        Assert-Test (-not (Test-BootstrapLanguageTagPresent $snapshot '(?i)^ja')) 'absent language was reported present'
+        # Entries without the pre-split helper must still work.
+        $legacy = @([pscustomobject]@{ LanguageTag = 'zh-Hans-CN'; InputMethodTips = @() })
+        Assert-Test (Test-BootstrapLanguageTagPresent $legacy '(?i)^zh') 'single-tag entry was not detected'
+        Assert-Test (-not (Test-BootstrapLanguageTagPresent @() '(?i)^zh')) 'empty snapshot reported a match'
+        # Weasel registers a GUID-keyed TIP, not the flat 0804:E0210804 form.
+        $core = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'windows-bootstrap\lib\Bootstrap.Core.ps1'))
+        Assert-Test ($core -match 'A3F4CDED-B1E9-41EE-9CA6-7B4D0DE6CB0A') 'Weasel GUID TIP form is not recognized'
+    }
+
     Invoke-TestCase 'WSL blocker explains disabled virtualization' {
         $firmwareOff = Get-BootstrapWslBlockerMessage ([pscustomobject]@{ ready = $false; firmwareVirtualization = $false; virtualMachinePlatform = $true })
         Assert-Test ($firmwareOff -match 'firmware virtualization') 'firmware blocker not reported'
