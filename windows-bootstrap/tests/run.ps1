@@ -208,7 +208,7 @@ try {
 
     Invoke-TestCase 'manifest metadata contract' {
         $items = @(Get-BootstrapManifestItems (Join-Path $script:RepoRoot 'windows-bootstrap\packages') @('base.json', 'core.json', 'optional.json'))
-        Assert-Test ($items.Count -eq 40) 'unexpected manifest item count'
+        Assert-Test ($items.Count -eq 45) 'unexpected manifest item count'
         Assert-Test (@($items | Where-Object { $_.mode -eq 'download' }).Count -gt 0) 'download item missing'
         Assert-Test (@($items | Where-Object { $_.mode -eq 'portable-handoff' }).Count -eq 1) 'portable handoff item missing'
         Assert-Test (@($items | Where-Object { $_.mode -eq 'winget' -and $_.architecture -eq 'x64' }).Count -gt 0) 'x64 WinGet metadata missing'
@@ -799,6 +799,27 @@ try {
             Assert-Test ($item.silentInstallArgs -contains '--scope') 'machine package is missing --scope'
             Assert-Test ($item.silentInstallArgs -contains 'machine') 'machine package is missing the machine scope value'
             Assert-Test (-not (Test-BootstrapWinGetUserScope -InstallArguments @($item.silentInstallArgs))) 'machine package must not declare user scope'
+        }
+    }
+
+    Invoke-TestCase 'CLI agent tools are machine-scoped WinGet items' {
+        $items = @(Get-BootstrapManifestItems (Join-Path $script:RepoRoot 'windows-bootstrap\packages') @('optional.json'))
+        foreach ($expected in @(
+            [pscustomobject]@{ Name = 'Codex CLI'; Id = 'OpenAI.Codex' },
+            [pscustomobject]@{ Name = 'Claude Code'; Id = 'Anthropic.ClaudeCode' },
+            [pscustomobject]@{ Name = 'OpenCode CLI'; Id = 'Anomaly.OpenCode' },
+            [pscustomobject]@{ Name = 'Pi CLI'; Id = 'EarendilWorks.pi' },
+            [pscustomobject]@{ Name = 'oh-my-pi'; Id = 'can1357.oh-my-pi' }
+        )) {
+            $item = @($items | Where-Object { [string](Get-BootstrapObjectProperty $_ 'wingetId') -eq $expected.Id })[0]
+            Assert-Test ($null -ne $item) "package missing: $($expected.Id)"
+            Assert-Equal ([string]$item.name) $expected.Name 'package name mismatch'
+            Assert-Equal ([string]$item.mode) 'winget' 'package must use WinGet'
+            Assert-Equal (Get-BootstrapItemExecutionContext $item) 'elevated' 'CLI package must use the machine phase'
+            Assert-Test ($item.silentInstallArgs -contains '--scope') 'machine package is missing --scope'
+            Assert-Test ($item.silentInstallArgs -contains 'machine') 'machine package is missing the machine scope value'
+            Assert-Test (-not (Test-BootstrapWinGetUserScope -InstallArguments @($item.silentInstallArgs))) 'CLI package must not declare user scope'
+            Assert-Equal ([string]$item.cleanupMode) 'winget-uninstall-if-new' 'CLI package cleanup mode changed'
         }
     }
 

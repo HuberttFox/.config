@@ -145,6 +145,11 @@ WinGet 项 — 相同静默参数，用 `winget list` 验证，清理 `winget-un
 | Geek Uninstaller | `GeekUninstaller.GeekUninstaller` |
 | Spotify | `Spotify.Spotify` — 仅普通用户阶段，`--scope user` |
 | InputTip | `abgox.InputTip` — 仅普通用户阶段，`--scope user`，便携 EXE |
+| Codex CLI | `OpenAI.Codex` — 机器范围，便携 ZIP |
+| Claude Code | `Anthropic.ClaudeCode` — 机器范围，便携 EXE |
+| OpenCode CLI | `Anomaly.OpenCode` — 机器范围，便携 ZIP |
+| Pi CLI | `EarendilWorks.pi` — 机器范围，便携 ZIP |
+| oh-my-pi | `can1357.oh-my-pi` — 机器范围，便携 EXE |
 
 ### AppInstaller 项 — `Dia Browser`
 
@@ -227,7 +232,7 @@ PotPlayer 显式 handoff 命令（从 normal、非提权桌面终端运行）：
 
 Git、Visual Studio Code、PyCharm 安装器仍需 `--scope machine`；其余声明位置偏好的项使用各自已在 guest 验证的 scope 契约。上述试点均解析到 `D:\Program Files\...`。Chrome 忽略了请求位置，Python 的 Burn 安装器在探测中改写了它，因此两项不声明 `installLocation`；Edge 保持 Windows 管理的默认位置。
 
-Python 3.14、Node.js LTS 与 GitHub CLI 均按机器范围安装。WinGet 的 Python manifest 会向 Burn 安装器传入 `InstallAllUsers=1 PrependPath=1`，Node.js 与 GitHub CLI 的 MSI 会把命令目录写入机器 `PATH`。bootstrap 只验证 WinGet 注册状态；运行后请打开新终端，才能继承更新后的机器环境。
+Python 3.14、Node.js LTS 与 GitHub CLI 均按机器范围安装。WinGet 的 Python manifest 会向 Burn 安装器传入 `InstallAllUsers=1 PrependPath=1`，Node.js 与 GitHub CLI 的 MSI 会把命令目录写入机器 `PATH`。Codex CLI、Claude Code、OpenCode CLI、Pi CLI 与 oh-my-pi 使用机器范围的 WinGet 便携 ZIP/EXE 包，命令入口同样写入机器 `PATH`。bootstrap 只验证 WinGet 注册状态；运行后请打开新终端，才能继承更新后的机器环境。
 
 ## 修改清单
 
