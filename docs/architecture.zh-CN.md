@@ -6,7 +6,7 @@
 
 ## 平台调度
 
-[`bootstrap.sh`](../bootstrap.sh) 是统一入口，只负责路由：Darwin 委派 `install.sh`，Windows Git Bash/MSYS2/Cygwin 转发到 `windows-bootstrap/install.ps1`，Linux/WSL 返回状态 `2`。平台入口彼此独立——Windows 流程不加载 macOS 代码（反之亦然）——共享内容限于文档与概念命名。平台原生入口保持可直接运行，供 CI 与恢复使用；调度器除路由判断外不包含任何平台业务逻辑。
+[`bootstrap.sh`](../bootstrap.sh) 是 Unix 系 Shell 与 Git Bash 的根入口，只负责路由：Darwin 委派 `install.sh`，Linux/WSL 委派 `linux/install.sh`，Windows Git Bash/MSYS2/Cygwin 转发到 `windows-bootstrap/install.ps1`。[`bootstrap.cmd`](../bootstrap.cmd) 是 Windows cmd/资源管理器等价入口（优先 `pwsh.exe`，回退 `powershell.exe`）；[`bootstrap.ps1`](../bootstrap.ps1) 在 Windows PowerShell 5.1/7 或 macOS/Linux 的 PowerShell 7 下执行相同平台路由。不支持的平台返回状态 `2`。平台入口彼此独立——Windows 流程不加载 macOS 代码（反之亦然）——共享内容限于文档与概念命名。平台原生入口保持可直接运行，供 CI 与恢复使用；调度器除路由判断外不包含任何平台业务逻辑。
 
 ## 安装流程
 
@@ -141,7 +141,7 @@ flowchart LR
 
 ## Windows bootstrap 流程
 
-`windows-bootstrap/install.ps1` 是独立生命周期，不是 `install.sh` 的子命令。支持 Windows 11 x64 上的 Windows PowerShell 5.1 与 PowerShell 7。统一入口 `bootstrap.sh` 在 Windows Git Bash/MSYS2/Cygwin 下转发到这里（优先 PowerShell 7，缺失时用 Windows PowerShell 5.1）；macOS 仍委派 `install.sh`，Linux/WSL 被拒绝。需要管理员的操作在非提权窗口会自动申请 UAC；`-DryRun` 与 `-Report` 不提权，`-NoElevate` 可关闭自动重启。
+`windows-bootstrap/install.ps1` 是独立生命周期，不是 `install.sh` 的子命令。支持 Windows 11 x64 上的 Windows PowerShell 5.1 与 PowerShell 7。根目录入口（Windows Git Bash/MSYS2/Cygwin 的 `bootstrap.sh`、`bootstrap.cmd` 与 `bootstrap.ps1`）都会转发到这里（优先 PowerShell 7，缺失时用 Windows PowerShell 5.1）；macOS 的 `bootstrap.sh`/`bootstrap.ps1` 委派 `install.sh`，Linux/WSL 委派 `linux/install.sh`。需要管理员的操作在非提权窗口会自动申请 UAC；`-DryRun` 与 `-Report` 不提权，`-NoElevate` 可关闭自动重启。
 
 ```mermaid
 flowchart TD

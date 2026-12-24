@@ -1717,6 +1717,59 @@ try {
         }
     }
 
+    Invoke-TestCase 'root bootstrap.ps1 forwards arguments and exit code on Windows' {
+        $fakeRoot = Join-Path $script:TestRoot 'root-bootstrap-ps1'
+        $windowsBootstrap = Join-Path $fakeRoot 'windows-bootstrap'
+        New-Item -ItemType Directory -Path $windowsBootstrap -Force | Out-Null
+        Copy-Item -LiteralPath (Join-Path $script:RepoRoot 'bootstrap.ps1') -Destination (Join-Path $fakeRoot 'bootstrap.ps1')
+        $outPath = Join-Path $fakeRoot 'captured.txt'
+        Set-Content -LiteralPath (Join-Path $windowsBootstrap 'install.ps1') -Encoding ASCII -Value @'
+param([string]$Profile, [switch]$DryRun, [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest)
+$text = 'Profile=' + $Profile + '|DryRun=' + $DryRun + '|Rest=' + ($Rest -join ',')
+Set-Content -LiteralPath $env:FAKE_ROOT_BOOTSTRAP_OUT -Value $text
+exit [int]$env:FAKE_ROOT_BOOTSTRAP_EXIT
+'@
+        $hostExe = if ($PSVersionTable.PSEdition -eq 'Core') { Join-Path $PSHOME 'pwsh.exe' } else { Join-Path $PSHOME 'powershell.exe' }
+        $env:FAKE_ROOT_BOOTSTRAP_OUT = $outPath
+        $env:FAKE_ROOT_BOOTSTRAP_EXIT = '7'
+        try {
+            & $hostExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $fakeRoot 'bootstrap.ps1') -Profile Core -DryRun 'extra value' | Out-Null
+            $code = $LASTEXITCODE
+        } finally {
+            Remove-Item -Path Env:FAKE_ROOT_BOOTSTRAP_OUT -ErrorAction SilentlyContinue
+            Remove-Item -Path Env:FAKE_ROOT_BOOTSTRAP_EXIT -ErrorAction SilentlyContinue
+        }
+        Assert-Equal $code 7 'bootstrap.ps1 did not propagate the child exit code'
+        $captured = (Get-Content -LiteralPath $outPath -Raw).Trim()
+        Assert-Equal $captured 'Profile=Core|DryRun=True|Rest=extra value' 'bootstrap.ps1 did not forward arguments'
+    }
+
+    Invoke-TestCase 'root bootstrap.cmd forwards arguments and exit code' {
+        $fakeRoot = Join-Path $script:TestRoot 'root-bootstrap-cmd'
+        $windowsBootstrap = Join-Path $fakeRoot 'windows-bootstrap'
+        New-Item -ItemType Directory -Path $windowsBootstrap -Force | Out-Null
+        Copy-Item -LiteralPath (Join-Path $script:RepoRoot 'bootstrap.cmd') -Destination (Join-Path $fakeRoot 'bootstrap.cmd')
+        $outPath = Join-Path $fakeRoot 'captured.txt'
+        Set-Content -LiteralPath (Join-Path $windowsBootstrap 'install.ps1') -Encoding ASCII -Value @'
+param([string]$Profile, [switch]$DryRun, [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest)
+$text = 'Profile=' + $Profile + '|DryRun=' + $DryRun + '|Rest=' + ($Rest -join ',')
+Set-Content -LiteralPath $env:FAKE_ROOT_BOOTSTRAP_OUT -Value $text
+exit [int]$env:FAKE_ROOT_BOOTSTRAP_EXIT
+'@
+        $env:FAKE_ROOT_BOOTSTRAP_OUT = $outPath
+        $env:FAKE_ROOT_BOOTSTRAP_EXIT = '5'
+        try {
+            & (Join-Path $fakeRoot 'bootstrap.cmd') -Profile Core -DryRun | Out-Null
+            $code = $LASTEXITCODE
+        } finally {
+            Remove-Item -Path Env:FAKE_ROOT_BOOTSTRAP_OUT -ErrorAction SilentlyContinue
+            Remove-Item -Path Env:FAKE_ROOT_BOOTSTRAP_EXIT -ErrorAction SilentlyContinue
+        }
+        Assert-Equal $code 5 'bootstrap.cmd did not propagate the child exit code'
+        $captured = (Get-Content -LiteralPath $outPath -Raw).Trim()
+        Assert-Equal $captured 'Profile=Core|DryRun=True|Rest=' 'bootstrap.cmd did not forward arguments'
+    }
+
     Write-Host "Tests: $script:Passed passed, $script:Failed failed"
     if ($script:Failed -gt 0) { exit 1 }
     exit 0

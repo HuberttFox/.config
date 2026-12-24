@@ -82,9 +82,10 @@ RIME rules:
 is server-only: no desktop environments, GUI apps, input methods, fonts, or
 WSLg components belong here.
 
-- `install.sh` stays Darwin-only and `linux/install.sh` stays Linux-only. Do not
-  route Linux through `install.sh` or `bootstrap.sh` (the dispatcher rejects
-  Linux/WSL by contract).
+- `install.sh` stays Darwin-only and `linux/install.sh` stays Linux-only. The
+  root dispatchers (`bootstrap.sh`, `bootstrap.cmd`, `bootstrap.ps1`) route by
+  OS only: macOS → `install.sh`, Linux/WSL → `linux/install.sh`, Windows →
+  `windows-bootstrap/install.ps1`; other platforms exit with status `2`.
 - Components live in `linux/components/<name>.sh` and implement `packages`
   (apt package names, one per line), `apply`, `verify`, and optional
   `description`. Keep tool logic out of `linux/install.sh`.

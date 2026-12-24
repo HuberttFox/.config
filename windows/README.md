@@ -51,12 +51,13 @@ From Git Bash, MSYS2, or Cygwin on Windows:
 ./bootstrap.sh
 ```
 
-`bootstrap.sh` is the unified entry: on MINGW/MSYS/Cygwin it forwards to the
+`bootstrap.sh` is the root entry: on MINGW/MSYS/Cygwin it forwards to the
 full Windows bootstrap (`windows-bootstrap/install.ps1`, PowerShell 7 or
 Windows PowerShell 5.1), which runs this RIME installer for the RIME step
-(ice, mint and moqi). On
-macOS it delegates to `install.sh`; on Linux and WSL it exits with status `2`.
-Use `windows/install.ps1` directly for RIME-only control.
+(ice, mint and moqi). On macOS it delegates to `install.sh`, and on Linux/WSL
+to `linux/install.sh`. `bootstrap.cmd` and `bootstrap.ps1` are the native
+Windows root entries and also forward to the full Windows bootstrap. Use
+`windows/install.ps1` directly for RIME-only control.
 
 Useful installation variants:
 

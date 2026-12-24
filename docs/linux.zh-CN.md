@@ -7,6 +7,9 @@
 ## 快速开始
 
 ```bash
+# 根目录启动器：检测 Linux/WSL 后执行本安装器（参数相同）
+./bootstrap.sh
+
 # 安装全部组件（服务器 Shell 环境 + cc-switch CLI）
 ./linux/install.sh
 

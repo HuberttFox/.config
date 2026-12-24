@@ -23,7 +23,7 @@ dotfiles 引导仓库的技术文档。
 ## 速查
 
 - macOS 安装器：`./install.sh`（见 [README](../README.zh-CN.md)）
-- Windows bootstrap：Windows 11 x64 运行 `pwsh.exe -NoProfile -File .\windows-bootstrap\install.ps1`（Windows PowerShell 5.1 或 PowerShell 7）；`-DryRun` 不产生任何变更。统一入口 `bootstrap.sh` 在 Windows Git Bash/MSYS2/Cygwin 下转发到这里；macOS 走 `install.sh`。若脚本被执行策略阻止，可用 `windows-bootstrap\install.cmd`、`-ExecutionPolicy Bypass` 或 `Set-ExecutionPolicy -Scope Process Bypass`。
+- Windows bootstrap：Windows 11 x64 运行 `pwsh.exe -NoProfile -File .\windows-bootstrap\install.ps1`（Windows PowerShell 5.1 或 PowerShell 7）；`-DryRun` 不产生任何变更。根目录启动器 `bootstrap.sh`（macOS/Linux/WSL Shell 与 Windows Git Bash/MSYS2/Cygwin）、`bootstrap.cmd`（Windows cmd/资源管理器/PowerShell）与 `bootstrap.ps1`（PowerShell 5.1/7 及 macOS/Linux 上的 pwsh）会按平台路由到对应安装器。若脚本被执行策略阻止，可用 `bootstrap.cmd`、`windows-bootstrap\install.cmd`、`-ExecutionPolicy Bypass` 或 `Set-ExecutionPolicy -Scope Process Bypass`。
 - Windows bootstrap 软件清单：[windows-bootstrap-packages.zh-CN.md](windows-bootstrap-packages.zh-CN.md) — 每一项内建软件的 WinGet ID、静默参数、验证方式与清理策略。
 - Windows bootstrap 扩展：[windows-bootstrap-extensions.zh-CN.md](windows-bootstrap-extensions.zh-CN.md) — 受限外部 manifest、计划批准及 UAC/Resume provenance。
 - Windows RIME：直接入口 `pwsh.exe -NoProfile -File .\windows\install.ps1`（Windows 11 x64）；统一 bootstrap 会在 Mint 步骤调用它。

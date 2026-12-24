@@ -10,16 +10,21 @@ assert_contains() { grep -Fq -- "$2" "$1" || fail "$1 missing <$2>"; }
 assert_not_contains() { if grep -Fq -- "$2" "$1"; then fail "$1 unexpectedly contains <$2>"; fi; }
 assert_eq() { [[ "$1" == "$2" ]] || fail "expected <$2>, got <$1>"; }
 
-mkdir -p "$TMP_ROOT/bin" "$TMP_ROOT/fake-repo/windows-bootstrap"
+mkdir -p "$TMP_ROOT/bin" "$TMP_ROOT/fake-repo/windows-bootstrap" "$TMP_ROOT/fake-repo/linux"
 cat > "$TMP_ROOT/fake-repo/install.sh" <<'EOF'
 #!/usr/bin/env bash
 printf 'darwin:%s\n' "$*" > "${BOOTSTRAP_LOG:?}"
 exit "${BOOTSTRAP_EXIT:-0}"
 EOF
+cat > "$TMP_ROOT/fake-repo/linux/install.sh" <<'EOF'
+#!/usr/bin/env bash
+printf 'linux:%s\n' "$*" > "${BOOTSTRAP_LOG:?}"
+exit "${BOOTSTRAP_EXIT:-0}"
+EOF
 cat > "$TMP_ROOT/fake-repo/windows-bootstrap/install.ps1" <<'EOF'
 # fixture only
 EOF
-chmod +x "$TMP_ROOT/fake-repo/install.sh"
+chmod +x "$TMP_ROOT/fake-repo/install.sh" "$TMP_ROOT/fake-repo/linux/install.sh"
 cp "$ROOT_DIR/bootstrap.sh" "$TMP_ROOT/fake-repo/bootstrap.sh"
 chmod +x "$TMP_ROOT/fake-repo/bootstrap.sh"
 DISPATCHER="$TMP_ROOT/fake-repo/bootstrap.sh"
@@ -65,9 +70,22 @@ else
   assert_eq "$?" '127'
 fi
 
-printf 'case: Linux rejects without invoking installer\n'
-if RIME_BOOTSTRAP_UNAME=Linux "$DISPATCHER" >/dev/null 2>&1; then
-  fail 'Linux accepted'
+printf 'case: Linux delegates to linux/install.sh\n'
+: > "$TMP_ROOT/log"
+BOOTSTRAP_LOG="$TMP_ROOT/log" RIME_BOOTSTRAP_UNAME=Linux "$DISPATCHER" --only zsh,tmux 'a b'
+assert_contains "$TMP_ROOT/log" 'linux:--only zsh,tmux a b'
+assert_not_contains "$TMP_ROOT/log" 'darwin:'
+
+printf 'case: Linux exit code is propagated\n'
+if BOOTSTRAP_LOG="$TMP_ROOT/log" BOOTSTRAP_EXIT=7 RIME_BOOTSTRAP_UNAME=Linux "$DISPATCHER" >/dev/null 2>&1; then
+  fail 'Linux exit code was lost'
+else
+  assert_eq "$?" '7'
+fi
+
+printf 'case: unsupported platform returns 2\n'
+if RIME_BOOTSTRAP_UNAME=FreeBSD "$DISPATCHER" >/dev/null 2>&1; then
+  fail 'unsupported platform accepted'
 else
   assert_eq "$?" '2'
 fi

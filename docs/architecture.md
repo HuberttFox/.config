@@ -6,7 +6,7 @@ This document describes the installer pipeline, component model, transaction sys
 
 ## Platform dispatch
 
-[`bootstrap.sh`](../bootstrap.sh) is the unified entry and contains routing only: Darwin delegates to `install.sh`, Windows Git Bash/MSYS2/Cygwin forwards to `windows-bootstrap/install.ps1`, and Linux/WSL is rejected with status `2`. Platform entries are standalone — the Windows flow never loads macOS code (and vice versa) — and shared content is limited to documentation and concept names. The platform-native entries stay directly runnable for CI and recovery, and the dispatcher never parses platform business logic beyond the routing decision.
+[`bootstrap.sh`](../bootstrap.sh) is the root entry for Unix-like shells and Git Bash and contains routing only: Darwin delegates to `install.sh`, Linux/WSL delegates to `linux/install.sh`, and Windows Git Bash/MSYS2/Cygwin forwards to `windows-bootstrap/install.ps1`. [`bootstrap.cmd`](../bootstrap.cmd) is the equivalent Windows cmd/Explorer entry (prefers `pwsh.exe`, falls back to `powershell.exe`), and [`bootstrap.ps1`](../bootstrap.ps1) applies the same OS routing under Windows PowerShell 5.1/7 or PowerShell 7 on macOS/Linux. Unsupported platforms exit with status `2`. Platform entries are standalone — the Windows flow never loads macOS code (and vice versa) — and shared content is limited to documentation and concept names. The platform-native entries stay directly runnable for CI and recovery, and the dispatchers never parse platform business logic beyond the routing decision.
 
 ## Installer pipeline
 
@@ -141,7 +141,7 @@ Normal output reports the install plan, package/apply/verify stages, warnings, a
 
 ## Windows bootstrap pipeline
 
-`windows-bootstrap/install.ps1` is an independent lifecycle, not a subcommand of `install.sh`. It supports Windows PowerShell 5.1 and PowerShell 7 on Windows 11 x64. The unified `bootstrap.sh` forwards Windows Git Bash/MSYS2/Cygwin to this entry (PowerShell 7 when available, Windows PowerShell 5.1 otherwise); macOS still delegates to `install.sh`, and Linux/WSL is rejected. Mutating operations request UAC elevation automatically when the window is not elevated; `-DryRun` and `-Report` never elevate, and `-NoElevate` disables the relaunch.
+`windows-bootstrap/install.ps1` is an independent lifecycle, not a subcommand of `install.sh`. It supports Windows PowerShell 5.1 and PowerShell 7 on Windows 11 x64. The root entrypoints (`bootstrap.sh` from Windows Git Bash/MSYS2/Cygwin, `bootstrap.cmd`, and `bootstrap.ps1`) forward to this entry (PowerShell 7 when available, Windows PowerShell 5.1 otherwise); on macOS `bootstrap.sh`/`bootstrap.ps1` delegate to `install.sh`, and on Linux/WSL to `linux/install.sh`. Mutating operations request UAC elevation automatically when the window is not elevated; `-DryRun` and `-Report` never elevate, and `-NoElevate` disables the relaunch.
 
 ```mermaid
 flowchart TD

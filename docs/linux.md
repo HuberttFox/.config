@@ -7,6 +7,9 @@
 ## Quickstart
 
 ```bash
+# Root dispatcher: detects Linux/WSL and runs this installer (same arguments)
+./bootstrap.sh
+
 # Install all components (server shell environment + cc-switch CLI)
 ./linux/install.sh
 

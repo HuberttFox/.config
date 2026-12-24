@@ -28,6 +28,18 @@ macOS 引导配置仓库，应放置在 `~/.config`。`install.sh` 管理 Homebr
 
 安装器按 `安装软件包 → 应用配置 → 验证` 执行，并将每次文件与符号链接变更记入事务。完整流程与回滚语义见 [docs/architecture.zh-CN.md](docs/architecture.zh-CN.md)。
 
+## 入口脚本
+
+三个等价的根目录启动器会自动判断当前平台并调用对应安装器；按你手边的 Shell 任选其一：
+
+| 脚本 | 运行环境 | 分发目标 |
+| --- | --- | --- |
+| [`bootstrap.sh`](bootstrap.sh) | macOS/Linux/WSL Shell、Windows Git Bash/MSYS2/Cygwin | macOS → `install.sh`；Linux/WSL → `linux/install.sh`；Windows Shell → `windows-bootstrap/install.ps1` |
+| [`bootstrap.cmd`](bootstrap.cmd) | Windows cmd / 资源管理器 / PowerShell | → `windows-bootstrap/install.ps1`（优先 `pwsh.exe`，回退 `powershell.exe`） |
+| [`bootstrap.ps1`](bootstrap.ps1) | Windows PowerShell 5.1/7；macOS/Linux 上的 PowerShell 7 | 与 `bootstrap.sh` 相同的平台路由 |
+
+参数原样透传，例如 `./bootstrap.sh --no-shell-switch`、`bootstrap.cmd -Profile Optional -OptionalItem 'Node.js LTS'`、`pwsh -File ./bootstrap.ps1 -Profile Base`。
+
 ## Windows
 
 Windows 11 x64 有两个独立入口，都不经过 `install.sh`：
@@ -46,7 +58,7 @@ pwsh.exe -NoProfile -File .\windows-bootstrap\install.ps1
 pwsh.exe -NoProfile -File .\windows\install.ps1
 ```
 
-Windows Git Bash/MSYS2/Cygwin 下，[`bootstrap.sh`](bootstrap.sh) 是统一入口：转发到完整 Windows bootstrap（`windows-bootstrap/install.ps1`，优先 PowerShell 7，缺失时用 Windows PowerShell 5.1）；macOS 仍委派 `install.sh`；Linux/WSL 被拒绝。RIME 专用入口仍可直接使用 `windows/install.ps1`。
+Windows Git Bash/MSYS2/Cygwin 下，[`bootstrap.sh`](bootstrap.sh) 转发到完整 Windows bootstrap（`windows-bootstrap/install.ps1`，优先 PowerShell 7，缺失时用 Windows PowerShell 5.1）；[`bootstrap.cmd`](bootstrap.cmd) 与 [`bootstrap.ps1`](bootstrap.ps1) 是 Windows 原生入口；macOS 委派 `install.sh`，Linux/WSL 委派 `linux/install.sh`。RIME 专用入口仍可直接使用 `windows/install.ps1`。
 
 参见 [Windows bootstrap 指南](windows-bootstrap/README.md)、[内建软件清单参考](docs/windows-bootstrap-packages.zh-CN.md)、[受限扩展指南](docs/windows-bootstrap-extensions.zh-CN.md)、[Windows RIME 指南](windows/README.zh-CN.md) 与 [原生验收证据](docs/handoff-windows-rime-native-acceptance-evidence.md)。便携测试不认证 Windows 原生 Registry、ACL、Junction、Weasel、进程隔离、reparse race 或 Raycast。
 

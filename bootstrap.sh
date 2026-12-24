@@ -38,8 +38,7 @@ case "$platform" in
     exec "$powershell_host" -NoProfile -ExecutionPolicy Bypass -File "$windows_script" "$@"
     ;;
   WSL*|Linux)
-    printf 'Run the .config bootstrap from the Windows host; WSL/Linux is not supported.\n' >&2
-    exit 2
+    exec "$ROOT_DIR/linux/install.sh" "$@"
     ;;
   *)
     printf 'Unsupported platform: %s\n' "$platform" >&2

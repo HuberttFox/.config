@@ -10,7 +10,7 @@ pwsh.exe -NoProfile -File .\windows-bootstrap\install.ps1
 
 如果系统提示 `running scripts is disabled on this system`（Windows 默认执行策略 Restricted），用仓库自带的启动器，或在当前会话临时放行：
 
-Git Bash/MSYS2/Cygwin 下的统一入口 `./bootstrap.sh` 会转发到这里（优先 `pwsh.exe`，缺失时回退 `powershell.exe`，并自动加 `-ExecutionPolicy Bypass`）。
+根目录入口 `./bootstrap.sh`（Git Bash/MSYS2/Cygwin）、`bootstrap.cmd`（Windows cmd/资源管理器）与 `bootstrap.ps1` 都会转发到这里（优先 `pwsh.exe`，缺失时回退 `powershell.exe`，并自动加 `-ExecutionPolicy Bypass`）；Linux/WSL 下的 `bootstrap.sh` 走 `linux/install.sh`。
 
 管理员权限：`Run`/`Resume`/`Verify`/`CleanupFailed` 需要管理员；`-UninstallOptional` 仅当选中项包含机器范围包时才提权。普通用户窗口的 `Run`/`Resume` 会先运行清单中 `executionContext: user` 的项目（当前是 Spotify、InputTip 与 PotPlayer PortableApps handoff），再通过 UAC 启动管理员 child，保留参数与 run ID 并透传退出码。normal-user phase 必须是同一 SID 的非管理员、session ≥1、Medium token；handoff 的 run ID、profile、时间戳、全部选中 manifest 项的 canonical SHA-256 和逐项结果都要匹配。`%LOCALAPPDATA%\WindowsBootstrap\UserPhase\<runId>` 与 `handoff.json` 必须为受保护 DACL，且仅 owner SID 与 `SYSTEM` 有 FullControl。child 再以 elevated token 实况复核 Spotify `winget list`。已在管理员窗口启动时不会尝试 reverse UAC，user 项明确记为 `manual_required`。`Verify`/`CleanupFailed` 仍直接提权；`-DryRun` 与 `-Report` 是只读操作，不提权；`-NoElevate` 可关闭自动提权（沿用原来的 `Administrator privileges are required` 报错）。
 

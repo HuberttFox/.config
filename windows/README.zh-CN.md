@@ -33,7 +33,7 @@ pwsh.exe -NoProfile -File .\windows\install.ps1
 ./bootstrap.sh
 ```
 
-`bootstrap.sh` 是统一入口：MINGW/MSYS/Cygwin 下转发到完整 Windows bootstrap（`windows-bootstrap/install.ps1`，PowerShell 7 或 Windows PowerShell 5.1），其中会调用本安装器完成 RIME 步骤（ice、mint、moqi 三个方案）；macOS 仍委派 `install.sh`；Linux/WSL 返回状态 `2`。只想控制 RIME 时可直接用 `windows/install.ps1`。
+`bootstrap.sh` 是根目录入口：MINGW/MSYS/Cygwin 下转发到完整 Windows bootstrap（`windows-bootstrap/install.ps1`，PowerShell 7 或 Windows PowerShell 5.1），其中会调用本安装器完成 RIME 步骤（ice、mint、moqi 三个方案）；macOS 委派 `install.sh`，Linux/WSL 委派 `linux/install.sh`。`bootstrap.cmd` 与 `bootstrap.ps1` 是 Windows 原生根入口，同样转发到完整 Windows bootstrap。只想控制 RIME 时可直接用 `windows/install.ps1`。
 
 常用变体：
 

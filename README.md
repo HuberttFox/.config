@@ -28,6 +28,18 @@ macOS bootstrap repository intended to live at `~/.config`. `install.sh` manages
 
 Installer runs `install packages → apply configuration → verify`, journaling every file and symlink change in a transaction. See [docs/architecture.md](docs/architecture.md) for the full pipeline and rollback semantics.
 
+## Entry points
+
+Three equivalent root dispatchers detect the current platform and call the matching installer; run whichever matches your shell:
+
+| Script | Run from | Dispatch |
+| --- | --- | --- |
+| [`bootstrap.sh`](bootstrap.sh) | macOS/Linux/WSL shells, Windows Git Bash/MSYS2/Cygwin | macOS → `install.sh`; Linux/WSL → `linux/install.sh`; Windows shell → `windows-bootstrap/install.ps1` |
+| [`bootstrap.cmd`](bootstrap.cmd) | Windows cmd / Explorer / PowerShell | → `windows-bootstrap/install.ps1` (prefers `pwsh.exe`, falls back to `powershell.exe`) |
+| [`bootstrap.ps1`](bootstrap.ps1) | Windows PowerShell 5.1/7; PowerShell 7 on macOS/Linux | same routing as `bootstrap.sh` |
+
+Arguments are forwarded unchanged, e.g. `./bootstrap.sh --no-shell-switch`, `bootstrap.cmd -Profile Optional -OptionalItem 'Node.js LTS'`, or `pwsh -File ./bootstrap.ps1 -Profile Base`.
+
 ## Windows
 
 Windows 11 x64 has two separate entrypoints, neither routed through `install.sh`:
@@ -46,7 +58,7 @@ Or use [`windows-bootstrap/install.cmd`](windows-bootstrap/install.cmd), which s
 pwsh.exe -NoProfile -File .\windows\install.ps1
 ```
 
-From Windows Git Bash/MSYS2/Cygwin, [`bootstrap.sh`](bootstrap.sh) forwards to the full Windows bootstrap (`windows-bootstrap/install.ps1`, PowerShell 7 or Windows PowerShell 5.1), delegates to `install.sh` on macOS, and rejects Linux/WSL. The RIME-only entry stays available as `windows/install.ps1`.
+From Windows Git Bash/MSYS2/Cygwin, [`bootstrap.sh`](bootstrap.sh) forwards to the full Windows bootstrap (`windows-bootstrap/install.ps1`, PowerShell 7 or Windows PowerShell 5.1); [`bootstrap.cmd`](bootstrap.cmd) and [`bootstrap.ps1`](bootstrap.ps1) are the native Windows entries; on macOS it delegates to `install.sh` and on Linux/WSL to `linux/install.sh`. The RIME-only entry stays available as `windows/install.ps1`.
 
 See the [Windows bootstrap guide](windows-bootstrap/README.md), the [built-in package reference](docs/windows-bootstrap-packages.md), the [restricted extension guide](docs/windows-bootstrap-extensions.md), the [Windows RIME guide](windows/README.md), and the [native acceptance evidence](docs/handoff-windows-rime-native-acceptance-evidence.md). Portable tests do not certify Windows-native Registry, ACL, Junction, Weasel, process-isolation, reparse-race, or Raycast behavior.
 

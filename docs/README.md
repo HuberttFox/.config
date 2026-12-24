@@ -23,7 +23,7 @@ Technical documentation for the dotfiles bootstrap repository.
 ## Quick reference
 
 - macOS installer: `./install.sh` (see [README](../README.md))
-- Windows bootstrap: `pwsh.exe -NoProfile -File .\windows-bootstrap\install.ps1` on Windows 11 x64 (Windows PowerShell 5.1 or PowerShell 7); `-DryRun` is mutation-free. The unified `bootstrap.sh` forwards Windows Git Bash/MSYS2/Cygwin here; macOS uses `install.sh`. If scripts are disabled, use `windows-bootstrap\install.cmd`, `-ExecutionPolicy Bypass`, or `Set-ExecutionPolicy -Scope Process Bypass`.
+- Windows bootstrap: `pwsh.exe -NoProfile -File .\windows-bootstrap\install.ps1` on Windows 11 x64 (Windows PowerShell 5.1 or PowerShell 7); `-DryRun` is mutation-free. Root dispatchers: `bootstrap.sh` (macOS/Linux/WSL shells and Windows Git Bash/MSYS2/Cygwin), `bootstrap.cmd` (Windows cmd/Explorer/PowerShell), and `bootstrap.ps1` (PowerShell 5.1/7 and pwsh on macOS/Linux) route to the matching installer. If scripts are disabled, use `bootstrap.cmd`, `windows-bootstrap\install.cmd`, `-ExecutionPolicy Bypass`, or `Set-ExecutionPolicy -Scope Process Bypass`.
 - Windows bootstrap packages: [windows-bootstrap-packages.md](windows-bootstrap-packages.md) — every built-in item's WinGet ID, silent arguments, verification, and cleanup policy.
 - Windows bootstrap extensions: [windows-bootstrap-extensions.md](windows-bootstrap-extensions.md) — restricted external manifests, plan approval, and UAC/Resume provenance.
 - Windows RIME: direct entrypoint `pwsh.exe -NoProfile -File .\windows\install.ps1` on Windows 11 x64; the unified bootstrap runs it for the RIME step (ice, mint and moqi).
