@@ -1,0 +1,81 @@
+# Linux 与 WSL 服务器配置
+
+[English](linux.md) | **简体中文**
+
+[`linux/install.sh`](../linux/) 管理 Ubuntu LTS / Debian 服务器与 WSL2 Ubuntu LTS。仅面向服务器：不包含桌面环境、GUI 应用、输入法、字体或 WSLg 软件包。macOS 安装器（`install.sh`）与 Windows 入口（`windows-bootstrap/`、`windows/`）保持独立，不经过本脚本。
+
+## 快速开始
+
+```bash
+# 安装全部组件（服务器 Shell 环境 + cc-switch CLI）
+./linux/install.sh
+
+# 指定组件
+./linux/install.sh --only git,zsh,zim,tmux,fzf,starship,cc-switch-cli
+
+# 列出组件
+./linux/install.sh --list
+
+# 自动化安全模式：绝不询问或更改登录 Shell
+./linux/install.sh --no-shell-switch
+
+# 回滚最近一次安装
+./linux/install.sh --rollback latest
+```
+
+请以普通用户（非 root）运行；apt 软件包通过 `sudo apt-get` 安装。流程为 `安装 apt 软件包 → 应用配置 → 验证`，文件、符号链接与安装的二进制均按与 macOS 安装器相同的事务布局记录（`~/.local/state/dotfiles-installer/runs/<run-id>`）。
+
+## 组件
+
+| 组件 | apt 软件包 | 安装产物 / 动作 | 验证方式 |
+| --- | --- | --- | --- |
+| `git` | `git` | 仓库共享 git 配置 | 仓库文件存在、`git` 在 PATH |
+| `zsh` | `zsh` | 受管的 `~/.zshenv` / `~/.zshrc` loader，指向 `~/.config/zsh/*` | `zsh` 在 PATH 且两个 loader 存在 |
+| `zim` | — | `~/.zimrc` 符号链接、zimfw 引导到 `~/.zim` | `~/.zim/zimfw.zsh`、`~/.zim/init.zsh`、`~/.zimrc` 为符号链接 |
+| `tmux` | `tmux` | TPM 克隆到 `~/.tmux/plugins/tpm` 并安装插件 | TPM 文件存在且 `tmux` 能加载 `tmux/tmux.conf` |
+| `fzf` | — | 固定版本 `v0.76.0` 二进制 → `~/.local/bin/fzf` | `fzf --version`、`fzf --zsh` |
+| `starship` | — | 固定版本 `v1.28.1` musl 二进制 → `~/.local/bin/starship` | `starship --version` |
+| `cc-switch-cli` | — | 固定版本 `v5.13.0` musl 二进制 → `~/.local/bin/cc-switch` | `cc-switch --version` |
+
+Ubuntu 24.04 自带 fzf 0.44，早于 `fzf --zsh`（需要 >= 0.48）；仓库的 `zsh/fzf.zsh` 依赖该参数，因此 fzf 从固定的 GitHub release 安装而不是 apt。
+
+## 固定版本下载
+
+每个下载在安装前都会校验内嵌 SHA-256；x86_64 与 aarch64 归档均固定，归档根目录必须包含预期的二进制。
+
+| 组件 | Release | 归档 | SHA-256 |
+| --- | --- | --- | --- |
+| `fzf` | `v0.76.0`（`junegunn/fzf`） | `fzf-0.76.0-linux_amd64.tar.gz` / `-linux_arm64.tar.gz` | `7eb7b8db41cd3d996979cc816e79221613aa841ab895943b4156fca44177d4a5` / `1c392676742a34bbadbfd8d8b5223836016a6da9afdc35e6785e32d57d5e85b4` |
+| `starship` | `v1.28.1`（`starship/starship`） | `starship-x86_64-unknown-linux-musl.tar.gz` / `starship-aarch64-unknown-linux-musl.tar.gz` | `e37c84a07c3ed34da273934c2474380ddac1f1c67a6593051e8a938b04e3e168` / `d75976c3c9dc52da148657e7615ac04f7aa93ae0c87e5c67cd938e252812bdb4` |
+| `cc-switch-cli` | `v5.13.0`（`SaladDay/cc-switch-cli`） | `cc-switch-cli-linux-x64-musl.tar.gz` / `-arm64-musl.tar.gz` | `ab7445fd71fff0f61a52356e87f198d5f1aaab6da6dd28eaf9cc7f68118bcf71` / `56ba6479c66078685d1cb23ac10c71fe44141c02cf84083fb0d0bd1ab5079e35` |
+
+## cc-switch CLI
+
+上游 `farion1231/cc-switch` 是桌面 GUI 应用；Linux 服务器使用社区 CLI fork [`SaladDay/cc-switch-cli`](https://github.com/SaladDay/cc-switch-cli)（MIT、Rust，二进制名 `cc-switch`）。它负责切换 Claude Code、Codex、Gemini CLI、OpenCode 与 Pi 的 provider 配置。数据与凭据位于 `~/.cc-switch/`（SQLite + skills），不进入仓库、不提交。补全：`cc-switch completions install --activate`。
+
+macOS 的 `ccswitch` 组件安装的是上游 GUI cask，与 Linux CLI 组件不是同一个产品。
+
+## 登录 Shell
+
+当选中 `zsh` 组件且当前登录 Shell 不是 zsh 时：
+
+- 交互式运行会先询问，再执行 `chsh -s <zsh>`
+- `--switch-shell` 不询问直接执行 `chsh -s <zsh>`
+- `--no-shell-switch` 与非交互运行绝不更改登录 Shell
+- `--configure-zsh` 只写入 zsh loader，不切换
+
+`chsh` 可能要求输入密码；当前会话不会被替换。
+
+## WSL 说明
+
+WSL2 Ubuntu 按 Linux 服务器处理。安装器会检测 WSL，但目前不写入任何 Windows 互操作配置。建议在安装器之外手动设置：
+
+- `/etc/wsl.conf`：`[boot]` 下 `systemd=true`；可考虑 `[interop]` 下 `appendWindowsPath=false`，避免 Windows PATH（git/python/node）混入 Shell，只暴露需要的包装命令
+- 仓库与 dotfiles 放在 Linux 文件系统（`~/`），不要放 `/mnt/c` 或 `/mnt/d`（性能、权限、CRLF）
+- tmux 剪贴板脚本在 macOS 用 `pbcopy`，Linux 桌面用 `wl-copy`/`xclip`，WSL 用 `clip.exe`/`powershell.exe`；没有可用的剪贴板工具时 copy-mode 仍保留 tmux buffer
+
+## 验证
+
+`./tests/linux.sh` 在临时 HOME 中运行，使用 stub 化 `apt-get`、`sudo`、`chsh`、`getent`、`zsh`、`git`、`curl`、`wget` 与 `tmux`，绝不真正调用 apt、sudo、网络或 `chsh`。覆盖：组件选择、非 Linux 与不支持发行版的拒绝、apt 调用、受管 loader 写入、回滚、zim/tmux 引导、固定二进制下载（含校验和不匹配失败）以及登录 Shell 切换。
+
+沙箱测试不认证 Ubuntu/Debian 或 WSL2 真机上的实际安装，请在目标主机单独验证。

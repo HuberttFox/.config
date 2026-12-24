@@ -2,7 +2,7 @@
 
 [English](README.md) | **简体中文**
 
-macOS 引导配置仓库，应放置在 `~/.config`。`install.sh` 管理 Homebrew 软件包及 Shell、终端、开发 CLI 工具的仓库自有配置。独立的 Windows 功能位于 [`windows-bootstrap/`](windows-bootstrap/)（无人值守 Windows 11 引导）与 [`windows/`](windows/)（RIME profile 部署），二者都绝不通过 `install.sh` 运行。详见 [docs/](docs/)。
+macOS 引导配置仓库，应放置在 `~/.config`。`install.sh` 管理 Homebrew 软件包及 Shell、终端、开发 CLI 工具的仓库自有配置。独立的平台入口位于 [`windows-bootstrap/`](windows-bootstrap/)（无人值守 Windows 11 引导）、[`windows/`](windows/)（RIME profile 部署）与 [`linux/`](linux/)（仅服务器的 Ubuntu LTS/Debian 与 WSL2 Ubuntu），它们都绝不通过 `install.sh` 运行。详见 [docs/](docs/)。
 
 ## 快速开始
 
@@ -50,6 +50,20 @@ Windows Git Bash/MSYS2/Cygwin 下，[`bootstrap.sh`](bootstrap.sh) 是统一入�
 
 参见 [Windows bootstrap 指南](windows-bootstrap/README.md)、[内建软件清单参考](docs/windows-bootstrap-packages.zh-CN.md)、[受限扩展指南](docs/windows-bootstrap-extensions.zh-CN.md)、[Windows RIME 指南](windows/README.zh-CN.md) 与 [原生验收证据](docs/handoff-windows-rime-native-acceptance-evidence.md)。便携测试不认证 Windows 原生 Registry、ACL、Junction、Weasel、进程隔离、reparse race 或 Raycast。
 
+## Linux / WSL
+
+[`linux/install.sh`](linux/) 管理 Ubuntu LTS/Debian 服务器与 WSL2 Ubuntu LTS。仅面向服务器：不包含桌面环境、GUI 应用、输入法或字体。
+
+```bash
+./linux/install.sh                      # 基础 Shell 环境 + cc-switch CLI
+./linux/install.sh --only git,zsh,zim,tmux,fzf,starship,cc-switch-cli
+./linux/install.sh --list
+./linux/install.sh --no-shell-switch
+./linux/install.sh --rollback latest
+```
+
+apt 不提供的第三方二进制（fzf、starship、cc-switch-cli）按版本 + SHA-256 固定并安装到 `~/.local/bin`。组件、固定校验和、登录 Shell 行为与 WSL 说明见 [Linux 与 WSL 指南](docs/linux.zh-CN.md)。
+
 ## 组件
 
 | 分组 | 组件 |
@@ -72,6 +86,7 @@ Windows Git Bash/MSYS2/Cygwin 下，[`bootstrap.sh`](bootstrap.sh) 是统一入�
 - [Windows bootstrap](windows-bootstrap/README.md) — 无人值守 Windows 11 入口、生命周期状态机与恢复语义
 - [Windows bootstrap 扩展](docs/windows-bootstrap-extensions.zh-CN.md) — 受限外部 manifest、计划批准与受保护 UAC/Resume provenance
 - [Windows RIME](windows/README.zh-CN.md) — 独立 Windows 11/PowerShell 7 x64 profile 部署与原生验收边界
+- [Linux 与 WSL](docs/linux.zh-CN.md) — 仅服务器的 Ubuntu LTS/Debian 与 WSL2 安装器：组件、固定下载、登录 Shell 策略、验证
 - [原生验收证据](docs/handoff-windows-rime-native-acceptance-evidence.md) — disposable Windows 11 guest 上的通过、阻塞与未验证项
 
 ## 许可证

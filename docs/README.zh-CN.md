@@ -18,6 +18,7 @@ dotfiles 引导仓库的技术文档。
 | [Windows bootstrap 扩展](windows-bootstrap-extensions.zh-CN.md) | 受限 `format: 2` 外部软件 manifest：provider 边界、schema、计划批准、受保护 snapshot 与模板 |
 | [Windows RIME](../windows/README.zh-CN.md) | 独立 Windows 11/PowerShell 7 x64 RIME profile、恢复/report 语义、原生验收边界 |
 | [Windows 验收证据](handoff-windows-rime-native-acceptance-evidence.md) | bootstrap 与 RIME 在 disposable guest 的 PASS/BLOCKED/UNVERIFIED 记录 |
+| [Linux 与 WSL](linux.zh-CN.md) | 仅服务器的 Ubuntu LTS/Debian 与 WSL2 安装器：组件、固定下载、登录 Shell 策略、验证 |
 
 ## 速查
 
@@ -26,6 +27,8 @@ dotfiles 引导仓库的技术文档。
 - Windows bootstrap 软件清单：[windows-bootstrap-packages.zh-CN.md](windows-bootstrap-packages.zh-CN.md) — 每一项内建软件的 WinGet ID、静默参数、验证方式与清理策略。
 - Windows bootstrap 扩展：[windows-bootstrap-extensions.zh-CN.md](windows-bootstrap-extensions.zh-CN.md) — 受限外部 manifest、计划批准及 UAC/Resume provenance。
 - Windows RIME：直接入口 `pwsh.exe -NoProfile -File .\windows\install.ps1`（Windows 11 x64）；统一 bootstrap 会在 Mint 步骤调用它。
+- Linux/WSL 安装器：`./linux/install.sh`（见 [linux.zh-CN.md](linux.zh-CN.md)）— 仅服务器 Ubuntu LTS/Debian 与 WSL2 Ubuntu；支持 `--only`、`--skip`、`--no-shell-switch`、`--rollback`。
 - 代理指南：[AGENTS.md](../AGENTS.md)
 - macOS 沙箱测试：`./tests/integration.sh`
+- Linux 沙箱测试：`./tests/linux.sh`；不等于真实 Ubuntu/Debian 主机或 WSL2 的原生验收。
 - Windows 便携测试：`pwsh -NoProfile -File .\tests\windows\run.ps1`；不等于 Windows 原生验收。

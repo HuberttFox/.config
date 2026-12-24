@@ -6,7 +6,11 @@ set -euo pipefail
 : "${TRANSACTION_RUN_DIR:=}"
 
 transaction_hash_file() {
-  shasum -a 256 "$1" | cut -d' ' -f1
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | cut -d' ' -f1
+  else
+    shasum -a 256 "$1" | cut -d' ' -f1
+  fi
 }
 
 transaction_kind() {
@@ -79,7 +83,7 @@ transaction_fail() {
   local code="$1"
   if [[ -n "$TRANSACTION_RUN_DIR" ]]; then
     transaction_set_status failed
-    warn "Install failed. File rollback: ./install.sh --rollback $TRANSACTION_RUN_ID"
+    warn "Install failed. File rollback: ${INSTALLER_HINT:-./install.sh} --rollback $TRANSACTION_RUN_ID"
   fi
   exit "$code"
 }

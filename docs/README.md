@@ -18,6 +18,7 @@ Technical documentation for the dotfiles bootstrap repository.
 | [Windows bootstrap extensions](windows-bootstrap-extensions.md) | Restricted `format: 2` external software manifests: provider boundary, schema, plan approval, protected snapshot, and templates |
 | [Windows RIME](../windows/README.md) | Separate Windows 11/PowerShell 7 x64 RIME profiles, recovery/report semantics, and native acceptance boundary |
 | [Windows acceptance evidence](handoff-windows-rime-native-acceptance-evidence.md) | Disposable-guest PASS/BLOCKED/UNVERIFIED record for bootstrap and RIME |
+| [Linux and WSL](linux.md) | Server-only Ubuntu LTS/Debian and WSL2 installer: components, pinned downloads, login-shell policy, validation |
 
 ## Quick reference
 
@@ -27,5 +28,7 @@ Technical documentation for the dotfiles bootstrap repository.
 - Windows bootstrap extensions: [windows-bootstrap-extensions.md](windows-bootstrap-extensions.md) — restricted external manifests, plan approval, and UAC/Resume provenance.
 - Windows RIME: direct entrypoint `pwsh.exe -NoProfile -File .\windows\install.ps1` on Windows 11 x64; the unified bootstrap runs it for the RIME step (ice, mint and moqi).
 - Agent guidelines: [AGENTS.md](../AGENTS.md)
+- Linux/WSL installer: `./linux/install.sh` (see [linux.md](linux.md)) — server-only Ubuntu LTS/Debian and WSL2 Ubuntu; `--only`, `--skip`, `--no-shell-switch`, `--rollback`.
 - macOS sandbox tests: `./tests/integration.sh`
+- Linux sandbox tests: `./tests/linux.sh`; they do not certify a real Ubuntu/Debian host or WSL2 installation.
 - Windows portable tests: `pwsh -NoProfile -File .\tests\windows\run.ps1`; they are not Windows-native acceptance.

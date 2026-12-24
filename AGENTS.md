@@ -1,6 +1,8 @@
 # Agent Guidelines for dotfiles repository
 
-This repository is a macOS-only bootstrap system intended to live at `~/.config`.
+This repository is a bootstrap system intended to live at `~/.config`. The
+macOS installer (`install.sh`) is macOS-only; Windows and Linux/WSL use
+separate entrypoints under `windows-bootstrap/`, `windows/`, and `linux/`.
 
 ## Commands
 
@@ -20,6 +22,10 @@ find . -type f -name "*.sh" -exec shellcheck {} +
 
 # File rollback
 ./install.sh --rollback latest
+
+# Linux/WSL server installer and sandbox tests
+./linux/install.sh --no-shell-switch
+./tests/linux.sh
 ```
 
 `--dry-run` is intentionally unsupported; use the sandbox integration tests instead.
@@ -70,6 +76,34 @@ RIME rules:
 - Reparse checks before an operation reduce but do not eliminate syscall
   check-to-use races. Do not describe them as handle-level no-follow safety.
 
+## Linux and WSL
+
+`linux/install.sh` targets Ubuntu LTS / Debian servers and WSL2 Ubuntu LTS. It
+is server-only: no desktop environments, GUI apps, input methods, fonts, or
+WSLg components belong here.
+
+- `install.sh` stays Darwin-only and `linux/install.sh` stays Linux-only. Do not
+  route Linux through `install.sh` or `bootstrap.sh` (the dispatcher rejects
+  Linux/WSL by contract).
+- Components live in `linux/components/<name>.sh` and implement `packages`
+  (apt package names, one per line), `apply`, `verify`, and optional
+  `description`. Keep tool logic out of `linux/install.sh`.
+- apt packages are installed with `sudo apt-get`; the installer requires a
+  non-root user. Use the shared transaction helpers so file, symlink, and
+  binary changes are journaled and rollback-safe.
+- Third-party binaries that apt does not ship are pinned by version and an
+  embedded SHA-256 and installed to `~/.local/bin`; never use `curl | bash`.
+  `LINUX_TEST_*_SHA256` overrides exist only so sandbox fixtures can exercise
+  the checksum path; do not advertise them as production switches.
+- `scripts/lib/transaction.sh` stays portable: hashing prefers `sha256sum` with
+  a `shasum` fallback, and `INSTALLER_HINT` lets each entrypoint print its own
+  rollback command.
+- `./tests/linux.sh` must never invoke real apt-get, sudo, network downloads,
+  or `chsh`; stub commands in a temporary HOME. The suite does not certify
+  real-host Ubuntu/Debian or WSL2 installs.
+- WSL is detected but the installer writes no Windows interop configuration;
+  `/etc/wsl.conf` guidance stays manual in `docs/linux.md`.
+
 ## Validation
 
 There is no traditional build. macOS installer changes must pass:
@@ -116,6 +150,13 @@ covered by ordinary `git diff`; pass them explicitly to whitespace checking.
 
 The integration suite uses temporary `HOME` and installer state with command stubs. Tests must never invoke real Homebrew, network downloads, `sudo`, `chsh`, or application installers. Installer changes require `tests/integration.sh` coverage.
 
+Linux installer changes additionally require:
+
+```bash
+./tests/linux.sh
+find . -type f -name "*.sh" -exec bash -n {} +
+```
+
 ## Bash style
 
 - Start scripts with `#!/usr/bin/env bash` and `set -euo pipefail`.
@@ -125,6 +166,8 @@ The integration suite uses temporary `HOME` and installer state with command stu
 - Source shared libraries from paths derived from `ROOT_DIR` or `CONFIG_REPO`.
 - Use `die` for fatal errors.
 - Keep tool logic in `scripts/components/<name>.sh`; do not bloat `install.sh`.
+- Linux components live in `linux/components/<name>.sh` and share
+  `linux/lib/common.sh` with the portable helpers in `scripts/lib/common.sh`.
 
 ## Component architecture
 

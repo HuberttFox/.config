@@ -1,0 +1,81 @@
+# Linux and WSL Server Setup
+
+**English** | [简体中文](linux.zh-CN.md)
+
+[`linux/install.sh`](../linux/) manages Ubuntu LTS / Debian servers and WSL2 Ubuntu LTS. It is server-only: no desktop environments, GUI apps, input methods, fonts, or WSLg packages. The macOS installer (`install.sh`) and Windows entrypoints (`windows-bootstrap/`, `windows/`) stay separate and are not routed through this script.
+
+## Quickstart
+
+```bash
+# Install all components (server shell environment + cc-switch CLI)
+./linux/install.sh
+
+# Selected components
+./linux/install.sh --only git,zsh,zim,tmux,fzf,starship,cc-switch-cli
+
+# List components
+./linux/install.sh --list
+
+# Automation-safe: never prompt or change the login shell
+./linux/install.sh --no-shell-switch
+
+# Roll back the latest install
+./linux/install.sh --rollback latest
+```
+
+Run as a regular user (not root); apt packages are installed with `sudo apt-get`. The pipeline is apt packages → apply configuration → verify, journaling every file, symlink, and installed binary in the same transaction layout as the macOS installer (`~/.local/state/dotfiles-installer/runs/<run-id>`).
+
+## Components
+
+| Component | apt packages | Installed artifacts / actions | Verification |
+| --- | --- | --- | --- |
+| `git` | `git` | shared repository git config | repo file present, `git` in PATH |
+| `zsh` | `zsh` | managed `~/.zshenv` / `~/.zshrc` loaders for `~/.config/zsh/*` | `zsh` in PATH and both loaders exist |
+| `zim` | — | `~/.zimrc` symlink, zimfw bootstrap into `~/.zim` | `~/.zim/zimfw.zsh`, `~/.zim/init.zsh`, `~/.zimrc` symlink |
+| `tmux` | `tmux` | TPM cloned to `~/.tmux/plugins/tpm`, plugin install | TPM files and `tmux` sources `tmux/tmux.conf` |
+| `fzf` | — | pinned `v0.76.0` binary → `~/.local/bin/fzf` | `fzf --version`, `fzf --zsh` |
+| `starship` | — | pinned `v1.28.1` musl binary → `~/.local/bin/starship` | `starship --version` |
+| `cc-switch-cli` | — | pinned `v5.13.0` musl binary → `~/.local/bin/cc-switch` | `cc-switch --version` |
+
+Ubuntu 24.04 ships fzf 0.44, which predates `fzf --zsh` (requires >= 0.48); the repo's `zsh/fzf.zsh` relies on it, so fzf is installed from the pinned GitHub release instead of apt.
+
+## Pinned downloads
+
+Every download is verified against an embedded SHA-256 before it is installed; both x86_64 and aarch64 archives are pinned. Archives must contain the expected binary at their root.
+
+| Component | Release | Assets | SHA-256 |
+| --- | --- | --- | --- |
+| `fzf` | `v0.76.0` (`junegunn/fzf`) | `fzf-0.76.0-linux_amd64.tar.gz` / `-linux_arm64.tar.gz` | `7eb7b8db41cd3d996979cc816e79221613aa841ab895943b4156fca44177d4a5` / `1c392676742a34bbadbfd8d8b5223836016a6da9afdc35e6785e32d57d5e85b4` |
+| `starship` | `v1.28.1` (`starship/starship`) | `starship-x86_64-unknown-linux-musl.tar.gz` / `starship-aarch64-unknown-linux-musl.tar.gz` | `e37c84a07c3ed34da273934c2474380ddac1f1c67a6593051e8a938b04e3e168` / `d75976c3c9dc52da148657e7615ac04f7aa93ae0c87e5c67cd938e252812bdb4` |
+| `cc-switch-cli` | `v5.13.0` (`SaladDay/cc-switch-cli`) | `cc-switch-cli-linux-x64-musl.tar.gz` / `-arm64-musl.tar.gz` | `ab7445fd71fff0f61a52356e87f198d5f1aaab6da6dd28eaf9cc7f68118bcf71` / `56ba6479c66078685d1cb23ac10c71fe44141c02cf84083fb0d0bd1ab5079e35` |
+
+## cc-switch CLI
+
+Upstream `farion1231/cc-switch` is a desktop GUI application; Linux servers use the community CLI fork [`SaladDay/cc-switch-cli`](https://github.com/SaladDay/cc-switch-cli) (MIT, Rust, binary name `cc-switch`). It switches provider configurations for Claude Code, Codex, Gemini CLI, OpenCode, and Pi. Its state and credentials live under `~/.cc-switch/` (SQLite + skills), which stays out of the repository and is not committed. Shell completions: `cc-switch completions install --activate`.
+
+The macOS `ccswitch` component installs the upstream GUI cask; it is a different product from the Linux CLI component.
+
+## Login shell
+
+When the `zsh` component is selected and the login shell is not zsh:
+
+- interactive runs prompt before running `chsh -s <zsh>`
+- `--switch-shell` runs `chsh -s <zsh>` without prompting
+- `--no-shell-switch` and non-interactive runs never change the login shell
+- `--configure-zsh` writes the zsh loaders without switching
+
+`chsh` may ask for your password; the current session is not replaced.
+
+## WSL notes
+
+WSL2 Ubuntu is treated as a Linux server. The installer detects WSL but currently writes no Windows interop configuration. Recommended host settings, applied manually outside this installer:
+
+- `/etc/wsl.conf`: `[boot]` `systemd=true`; consider `[interop]` `appendWindowsPath=false` to keep Windows PATH entries (git/python/node) out of the shell, exposing only the wrappers you need
+- keep repositories and dotfiles on the Linux filesystem (`~/`), not `/mnt/c` or `/mnt/d` (performance, permissions, CRLF)
+- tmux clipboard helpers use `pbcopy` on macOS, `wl-copy`/`xclip` on Linux desktops, and `clip.exe`/`powershell.exe` under WSL; without a clipboard helper copy-mode still keeps the tmux buffer
+
+## Validation
+
+`./tests/linux.sh` runs in a temporary HOME with stubbed `apt-get`, `sudo`, `chsh`, `getent`, `zsh`, `git`, `curl`, `wget`, and `tmux`. It never invokes apt, sudo, network access, or `chsh` for real. Coverage: component selection, non-Linux and unsupported-distribution rejection, apt invocation, managed loader writes, rollback, zim/tmux bootstrap, pinned binary downloads (including a checksum-mismatch failure), and login-shell switching.
+
+The sandbox suite does not certify real-host installation on Ubuntu/Debian or WSL2; validate those on the target host separately.

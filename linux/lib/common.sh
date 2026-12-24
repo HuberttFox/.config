@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+: "${CONFIG_REPO:=}"
+
+# shellcheck source=../../scripts/lib/common.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/scripts/lib/common.sh"
+
+linux_os_release_file() { printf '%s\n' "${LINUX_OS_RELEASE_FILE:-/etc/os-release}"; }
+
+linux_os_release_value() {
+  local key="$1"
+  local file
+  file="$(linux_os_release_file)"
+  [[ -r "$file" ]] || return 1
+  (
+    # shellcheck disable=SC1090
+    . "$file" >/dev/null 2>&1 || exit 1
+    eval "printf '%s' \"\${${key}:-}\""
+  )
+}
+
+linux_is_supported_distro() {
+  local id like
+  id="$(linux_os_release_value ID || true)"
+  like="$(linux_os_release_value ID_LIKE || true)"
+  case " $id $like " in
+    *" ubuntu "*|*" debian "*) return 0 ;;
+  esac
+  return 1
+}
+
+linux_distro_name() {
+  local pretty id
+  pretty="$(linux_os_release_value PRETTY_NAME || true)"
+  id="$(linux_os_release_value ID || true)"
+  printf '%s\n' "${pretty:-${id:-unknown}}"
+}
+
+linux_is_wsl() {
+  [[ -n "${WSL_DISTRO_NAME:-}" ]] && return 0
+  grep -qi microsoft /proc/version 2>/dev/null
+}
+
+linux_arch() {
+  case "$(uname -m)" in
+    x86_64|amd64) printf 'x86_64\n' ;;
+    aarch64|arm64) printf 'aarch64\n' ;;
+    *) die "Unsupported architecture: $(uname -m)" ;;
+  esac
+}
+
+linux_zsh_path() {
+  local zsh_path
+  zsh_path="$(command -v zsh 2>/dev/null || true)"
+  [[ -n "$zsh_path" ]] || return 1
+  printf '%s\n' "$zsh_path"
+}
+
+linux_login_shell() {
+  local user shell_path
+  user="$(id -un)"
+  shell_path="$(getent passwd "$user" 2>/dev/null | cut -d: -f7 || true)"
+  printf '%s\n' "${shell_path:-${SHELL:-unknown}}"
+}
+
+linux_switch_login_shell() {
+  local zsh_path login_shell
+  zsh_path="$(linux_zsh_path)" || { warn "zsh not found; login shell was not changed"; return 1; }
+  login_shell="$(linux_login_shell)"
+  if [[ "$login_shell" == "$zsh_path" ]]; then
+    log "Login shell already uses zsh: $zsh_path"
+    return 0
+  fi
+  chsh -s "$zsh_path" || { warn "Shell switch failed; run: chsh -s $zsh_path"; return 1; }
+  log "Login shell switched to zsh: $zsh_path"
+}
+
+linux_download() {
+  local url="$1"
+  local dest="$2"
+  local curl_cmd=""
+  local wget_cmd=""
+  ensure_dir "$(dirname "$dest")"
+  if curl_cmd="$(command_path curl 2>/dev/null)"; then
+    "$curl_cmd" -fsSL --retry 3 -o "$dest" "$url"
+  elif wget_cmd="$(command_path wget 2>/dev/null)"; then
+    "$wget_cmd" -q -O "$dest" "$url"
+  else
+    die "Neither curl nor wget is available to download: $url"
+  fi
+}
+
+linux_sha256_file() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | cut -d' ' -f1
+  else
+    shasum -a 256 "$1" | cut -d' ' -f1
+  fi
+}
+
+linux_expected_asset_sha256() {
+  # Tests may inject a fixture digest through a named LINUX_TEST_* variable so
+  # the verification path still runs offline against generated archives.
+  local pinned="$1"
+  local override_var="${2:-}"
+  if [[ -n "$override_var" && -n "${!override_var:-}" ]]; then
+    printf '%s\n' "${!override_var}"
+    return 0
+  fi
+  printf '%s\n' "$pinned"
+}
+
+linux_install_tarball_binary() {
+  local url="$1"
+  local expected_sha="$2"
+  local asset="$3"
+  local binary="$4"
+  local target="$HOME/.local/bin/$binary"
+  local tmpdir actual staged seq
+
+  if [[ -x "$target" ]]; then
+    log "$binary already installed: $target"
+    return 0
+  fi
+
+  tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-download.XXXXXX")"
+  linux_download "$url" "$tmpdir/$asset"
+  actual="$(linux_sha256_file "$tmpdir/$asset")"
+  if [[ "$actual" != "$expected_sha" ]]; then
+    rm -rf "$tmpdir"
+    die "Checksum mismatch for $asset: expected $expected_sha, got $actual"
+  fi
+  tar -xzf "$tmpdir/$asset" -C "$tmpdir"
+  if [[ ! -f "$tmpdir/$binary" ]]; then
+    rm -rf "$tmpdir"
+    die "Archive did not contain $binary: $asset"
+  fi
+  ensure_dir "$(dirname "$target")"
+  seq="$(transaction_prepare "$target" "$CURRENT_COMPONENT")"
+  staged="$target.dotfiles-tmp.$$"
+  install -m 0755 "$tmpdir/$binary" "$staged"
+  mv -f "$staged" "$target"
+  transaction_applied "$seq" "$target"
+  rm -rf "$tmpdir"
+  log "Installed $binary -> $target"
+}

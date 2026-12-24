@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-macOS bootstrap repository intended to live at `~/.config`. `install.sh` manages Homebrew packages plus repository-owned configuration for shell, terminal, and development CLI tools. Separate Windows features live under [`windows-bootstrap/`](windows-bootstrap/) (unattended Windows 11 bootstrap) and [`windows/`](windows/) (RIME profile deployment); neither runs through `install.sh`. See [docs](docs/) for details.
+macOS bootstrap repository intended to live at `~/.config`. `install.sh` manages Homebrew packages plus repository-owned configuration for shell, terminal, and development CLI tools. Separate platform flows live under [`windows-bootstrap/`](windows-bootstrap/) (unattended Windows 11 bootstrap), [`windows/`](windows/) (RIME profile deployment), and [`linux/`](linux/) (server-only Ubuntu LTS/Debian and WSL2 Ubuntu); none of them run through `install.sh`. See [docs](docs/) for details.
 
 ## Quickstart
 
@@ -50,6 +50,20 @@ From Windows Git Bash/MSYS2/Cygwin, [`bootstrap.sh`](bootstrap.sh) forwards to t
 
 See the [Windows bootstrap guide](windows-bootstrap/README.md), the [built-in package reference](docs/windows-bootstrap-packages.md), the [restricted extension guide](docs/windows-bootstrap-extensions.md), the [Windows RIME guide](windows/README.md), and the [native acceptance evidence](docs/handoff-windows-rime-native-acceptance-evidence.md). Portable tests do not certify Windows-native Registry, ACL, Junction, Weasel, process-isolation, reparse-race, or Raycast behavior.
 
+## Linux / WSL
+
+[`linux/install.sh`](linux/) manages Ubuntu LTS/Debian servers and WSL2 Ubuntu LTS. It is server-only: no desktop environments, GUI apps, input methods, or fonts.
+
+```bash
+./linux/install.sh                      # base shell environment + cc-switch CLI
+./linux/install.sh --only git,zsh,zim,tmux,fzf,starship,cc-switch-cli
+./linux/install.sh --list
+./linux/install.sh --no-shell-switch
+./linux/install.sh --rollback latest
+```
+
+Third-party binaries that apt does not ship (fzf, starship, cc-switch-cli) are pinned by version and SHA-256 and installed to `~/.local/bin`. See the [Linux and WSL guide](docs/linux.md) for components, pinned hashes, login-shell behavior, and WSL notes.
+
 ## Components
 
 | Group | Components |
@@ -72,6 +86,7 @@ Full per-component reference (formulae, taps, casks, apply/verify behavior): [do
 - [Windows bootstrap](windows-bootstrap/README.md) — unattended Windows 11 entry, lifecycle state machine, and recovery semantics
 - [Windows bootstrap extensions](docs/windows-bootstrap-extensions.md) — restricted external manifests, plan approval, and protected UAC/Resume provenance
 - [Windows RIME](windows/README.md) — separate Windows 11/PowerShell 7 x64 profile deployment and native acceptance boundary
+- [Linux and WSL](docs/linux.md) — server-only Ubuntu LTS/Debian and WSL2 installer: components, pinned downloads, login-shell policy, validation
 - [Native acceptance evidence](docs/handoff-windows-rime-native-acceptance-evidence.md) — what passed, is blocked, or is unverified on the disposable Windows 11 guest
 
 ## License
