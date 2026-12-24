@@ -465,6 +465,9 @@
       "homepage": "https://github.com/openai/codex",
       "checksum": "winget-source-signed",
       "verification": {"type": "winget-list", "command": "OpenAI.Codex", "args": [], "expected": "installed in winget list"},
+      "installLocation": "D:\\Program Files\\Codex CLI",
+      "locationSupport": "portable",
+      "locationProbe": "codex-x86_64-pc-windows-msvc.exe",
       "installerType": "portable",
       "cleanupMode": "winget-uninstall-if-new"
     },
@@ -480,6 +483,9 @@
       "homepage": "https://github.com/anthropics/claude-code",
       "checksum": "winget-source-signed",
       "verification": {"type": "winget-list", "command": "Anthropic.ClaudeCode", "args": [], "expected": "installed in winget list"},
+      "installLocation": "D:\\Program Files\\Claude Code",
+      "locationSupport": "portable",
+      "locationProbe": "claude.exe",
       "installerType": "portable",
       "cleanupMode": "winget-uninstall-if-new"
     },
@@ -495,6 +501,9 @@
       "homepage": "https://opencode.ai/",
       "checksum": "winget-source-signed",
       "verification": {"type": "winget-list", "command": "Anomaly.OpenCode", "args": [], "expected": "installed in winget list"},
+      "installLocation": "D:\\Program Files\\OpenCode CLI",
+      "locationSupport": "portable",
+      "locationProbe": "opencode.exe",
       "installerType": "portable",
       "cleanupMode": "winget-uninstall-if-new"
     },
@@ -510,6 +519,9 @@
       "homepage": "https://github.com/earendil-works/pi",
       "checksum": "winget-source-signed",
       "verification": {"type": "winget-list", "command": "EarendilWorks.pi", "args": [], "expected": "installed in winget list"},
+      "installLocation": "D:\\Program Files\\Pi CLI",
+      "locationSupport": "portable",
+      "locationProbe": "pi.exe",
       "installerType": "portable",
       "cleanupMode": "winget-uninstall-if-new"
     },
@@ -525,6 +537,9 @@
       "homepage": "https://omp.sh/",
       "checksum": "winget-source-signed",
       "verification": {"type": "winget-list", "command": "can1357.oh-my-pi", "args": [], "expected": "installed in winget list"},
+      "installLocation": "D:\\Program Files\\oh-my-pi",
+      "locationSupport": "portable",
+      "locationProbe": "omp.exe",
       "installerType": "portable",
       "cleanupMode": "winget-uninstall-if-new"
     }

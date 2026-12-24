@@ -144,11 +144,11 @@ WinGet items — same silent arguments, verify via `winget list`, cleanup `winge
 | Geek Uninstaller | `GeekUninstaller.GeekUninstaller` |
 | Spotify | `Spotify.Spotify` — normal-user phase only, `--scope user` |
 | InputTip | `abgox.InputTip` — normal-user phase only, `--scope user`, portable EXE |
-| Codex CLI | `OpenAI.Codex` — machine scope, portable ZIP |
-| Claude Code | `Anthropic.ClaudeCode` — machine scope, portable EXE |
-| OpenCode CLI | `Anomaly.OpenCode` — machine scope, portable ZIP |
-| Pi CLI | `EarendilWorks.pi` — machine scope, portable ZIP |
-| oh-my-pi | `can1357.oh-my-pi` — machine scope, portable EXE |
+| Codex CLI | `OpenAI.Codex` — machine scope, portable ZIP, `D:\Program Files\Codex CLI` |
+| Claude Code | `Anthropic.ClaudeCode` — machine scope, portable EXE, `D:\Program Files\Claude Code` |
+| OpenCode CLI | `Anomaly.OpenCode` — machine scope, portable ZIP, `D:\Program Files\OpenCode CLI` |
+| Pi CLI | `EarendilWorks.pi` — machine scope, portable ZIP, `D:\Program Files\Pi CLI` |
+| oh-my-pi | `can1357.oh-my-pi` — machine scope, portable EXE, `D:\Program Files\oh-my-pi` |
 
 ### AppInstaller item — `Dia Browser`
 
@@ -246,7 +246,7 @@ Commands for the explicit PotPlayer handoff (run from a normal, non-elevated des
 
 ## Install location policy
 
-When `D:` is a local fixed disk (`DriveType 3`) with at least 10 GB free, items that declare `installLocation` are attempted there through WinGet `--location`; otherwise the same relative path on the system drive is used. Installers that ignore the request still install normally, and the run records `attemptedLocation` plus, when `locationProbe` matches, `actualLocation` — the report never claims a move that did not happen. Git, Visual Studio Code, PyCharm Community Edition, Firefox, 7-Zip, Notepad4, SumatraPDF, Quicker, and PixPin are verified pilots for this behavior.
+When `D:` is a local fixed disk (`DriveType 3`) with at least 10 GB free, items that declare `installLocation` are attempted there through WinGet `--location`; otherwise the same relative path on the system drive is used. Installers that ignore the request still install normally, and the run records `attemptedLocation` plus, when `locationProbe` matches, `actualLocation` — the report never claims a move that did not happen. Git, Visual Studio Code, PyCharm Community Edition, Firefox, 7-Zip, Notepad4, SumatraPDF, Quicker, PixPin, Codex CLI, Claude Code, OpenCode CLI, Pi CLI, and oh-my-pi are verified pilots for this behavior.
 
 Machine scope remains necessary for the Git, Visual Studio Code, and PyCharm installers; the other location-preference entries use their source-specific, guest-tested scope contracts. Guest verification resolved the listed pilots under `D:\Program Files\...`. Chrome ignored the requested location and Python's Burn installer rewrote it during probing, so neither declares `installLocation`; Edge remains at its Windows-managed default location.
 

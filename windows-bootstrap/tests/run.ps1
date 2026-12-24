@@ -784,6 +784,7 @@ try {
         Assert-Test ($scriptText -match "\`$requested \+= 'UninstallOptional'") 'uninstall is not an exclusive operation'
         Assert-Test (Test-BootstrapElevationRequired $false 'UninstallOptional' $false) 'uninstall must request elevation'
         Assert-Test (-not (Test-BootstrapElevationRequired $true 'UninstallOptional' $false)) 'elevated uninstall requested elevation again'
+        Assert-Test ($scriptText.Contains('$uninstallNeedsElevation -and (Test-BootstrapElevationRequired $isAdministrator')) 'uninstall elevation must honor an existing administrator token'
     }
 
     Invoke-TestCase 'Node.js and GitHub CLI contracts use machine scope' {
@@ -805,11 +806,11 @@ try {
     Invoke-TestCase 'CLI agent tools are machine-scoped WinGet items' {
         $items = @(Get-BootstrapManifestItems (Join-Path $script:RepoRoot 'windows-bootstrap\packages') @('optional.json'))
         foreach ($expected in @(
-            [pscustomobject]@{ Name = 'Codex CLI'; Id = 'OpenAI.Codex' },
-            [pscustomobject]@{ Name = 'Claude Code'; Id = 'Anthropic.ClaudeCode' },
-            [pscustomobject]@{ Name = 'OpenCode CLI'; Id = 'Anomaly.OpenCode' },
-            [pscustomobject]@{ Name = 'Pi CLI'; Id = 'EarendilWorks.pi' },
-            [pscustomobject]@{ Name = 'oh-my-pi'; Id = 'can1357.oh-my-pi' }
+            [pscustomobject]@{ Name = 'Codex CLI'; Id = 'OpenAI.Codex'; Location = 'D:\Program Files\Codex CLI'; Probe = 'codex-x86_64-pc-windows-msvc.exe' },
+            [pscustomobject]@{ Name = 'Claude Code'; Id = 'Anthropic.ClaudeCode'; Location = 'D:\Program Files\Claude Code'; Probe = 'claude.exe' },
+            [pscustomobject]@{ Name = 'OpenCode CLI'; Id = 'Anomaly.OpenCode'; Location = 'D:\Program Files\OpenCode CLI'; Probe = 'opencode.exe' },
+            [pscustomobject]@{ Name = 'Pi CLI'; Id = 'EarendilWorks.pi'; Location = 'D:\Program Files\Pi CLI'; Probe = 'pi.exe' },
+            [pscustomobject]@{ Name = 'oh-my-pi'; Id = 'can1357.oh-my-pi'; Location = 'D:\Program Files\oh-my-pi'; Probe = 'omp.exe' }
         )) {
             $item = @($items | Where-Object { [string](Get-BootstrapObjectProperty $_ 'wingetId') -eq $expected.Id })[0]
             Assert-Test ($null -ne $item) "package missing: $($expected.Id)"
@@ -819,6 +820,9 @@ try {
             Assert-Test ($item.silentInstallArgs -contains '--scope') 'machine package is missing --scope'
             Assert-Test ($item.silentInstallArgs -contains 'machine') 'machine package is missing the machine scope value'
             Assert-Test (-not (Test-BootstrapWinGetUserScope -InstallArguments @($item.silentInstallArgs))) 'CLI package must not declare user scope'
+            Assert-Equal ([string]$item.installLocation) $expected.Location 'CLI package installLocation changed'
+            Assert-Equal ([string]$item.locationSupport) 'portable' 'CLI package locationSupport changed'
+            Assert-Equal ([string]$item.locationProbe) $expected.Probe 'CLI package locationProbe changed'
             Assert-Equal ([string]$item.cleanupMode) 'winget-uninstall-if-new' 'CLI package cleanup mode changed'
         }
     }

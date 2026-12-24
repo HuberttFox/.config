@@ -906,7 +906,7 @@ try {
     if ($operation -eq 'UninstallOptional') {
         $uninstallNeedsElevation = @(Get-BootstrapSelectedOptionalItems | Where-Object { (Get-BootstrapItemExecutionContext $_) -ne 'user' }).Count -gt 0
     }
-    $needsElevation = if ($operation -eq 'UninstallOptional') { $uninstallNeedsElevation } else { Test-BootstrapElevationRequired $isAdministrator $operation ([bool]$NoElevate) }
+    $needsElevation = if ($operation -eq 'UninstallOptional') { $uninstallNeedsElevation -and (Test-BootstrapElevationRequired $isAdministrator $operation ([bool]$NoElevate)) } else { Test-BootstrapElevationRequired $isAdministrator $operation ([bool]$NoElevate) }
     if ($needsElevation) {
         $relayStateRoot = if ([string]::IsNullOrWhiteSpace($StateRoot)) { Get-BootstrapDefaultStateRoot } else { [IO.Path]::GetFullPath($StateRoot) }
         $elevationPlan = $null
