@@ -118,12 +118,12 @@ WinGet items — same silent arguments, verify via `winget list`, cleanup `winge
 | --- | --- |
 | Obsidian | `Obsidian.Obsidian` |
 | Typora | `appmakes.Typora` |
-| Thunderbird | `Mozilla.Thunderbird` |
+| Thunderbird | `Mozilla.Thunderbird` — `D:\Program Files\Mozilla Thunderbird` |
 | Telegram | `Telegram.TelegramDesktop` |
 | Steam | `Valve.Steam` |
 | CC-Switch | `farion1231.CC-Switch` |
 | Clash Verge Rev | `ClashVergeRev.ClashVergeRev` |
-| Zen Browser | `Zen-Team.Zen-Browser` |
+| Zen Browser | `Zen-Team.Zen-Browser` — `D:\Program Files\Zen Browser` |
 | Raycast | `9PFXXSHC64H3` (Microsoft Store source) |
 | Baidu Netdisk | `Baidu.BaiduNetdisk` |
 | Quark Netdisk | `Alibaba.QuarkCloudDrive` |
@@ -135,7 +135,7 @@ WinGet items — same silent arguments, verify via `winget list`, cleanup `winge
 | Google Chrome | `Google.Chrome` |
 | Python 3.14 | `Python.Python.3.14` |
 | Node.js LTS | `OpenJS.NodeJS.LTS` |
-| GitHub CLI | `GitHub.cli` |
+| GitHub CLI | `GitHub.cli` — `D:\Program Files\GitHub CLI` |
 | 7-Zip | `7zip.7zip` |
 | Notepad4 | `zufuliu.notepad4` ([GitHub](https://github.com/zufuliu/notepad4)) |
 | SumatraPDF | `SumatraPDF.SumatraPDF` ([GitHub](https://github.com/sumatrapdfreader/sumatrapdf)) |
@@ -246,7 +246,7 @@ Commands for the explicit PotPlayer handoff (run from a normal, non-elevated des
 
 ## Install location policy
 
-When `D:` is a local fixed disk (`DriveType 3`) with at least 10 GB free, items that declare `installLocation` are attempted there through WinGet `--location`; otherwise the same relative path on the system drive is used. Installers that ignore the request still install normally, and the run records `attemptedLocation` plus, when `locationProbe` matches, `actualLocation` — the report never claims a move that did not happen. Git, Visual Studio Code, PyCharm Community Edition, Firefox, 7-Zip, Notepad4, SumatraPDF, Quicker, PixPin, Codex CLI, Claude Code, OpenCode CLI, Pi CLI, and oh-my-pi are verified pilots for this behavior.
+When `D:` is a local fixed disk (`DriveType 3`) with at least 10 GB free, items that declare `installLocation` are attempted there through WinGet `--location`; otherwise the same relative path on the system drive is used. Installers that ignore the request still install normally, and the run records `attemptedLocation` plus, when `locationProbe` matches, `actualLocation` — the report never claims a move that did not happen. Git, Visual Studio Code, PyCharm Community Edition, Firefox, 7-Zip, Notepad4, SumatraPDF, Quicker, PixPin, Thunderbird, Zen Browser, GitHub CLI, Codex CLI, Claude Code, OpenCode CLI, Pi CLI, and oh-my-pi are verified pilots for this behavior.
 
 Machine scope remains necessary for the Git, Visual Studio Code, and PyCharm installers; the other location-preference entries use their source-specific, guest-tested scope contracts. Guest verification resolved the listed pilots under `D:\Program Files\...`. Chrome ignored the requested location and Python's Burn installer rewrote it during probing, so neither declares `installLocation`; Edge remains at its Windows-managed default location.
 

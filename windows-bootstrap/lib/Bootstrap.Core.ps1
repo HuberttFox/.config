@@ -2408,8 +2408,13 @@ function Invoke-BootstrapWingetUninstall($Context, $Item, [string]$Winget) {
     }
     $result = Invoke-BootstrapExternal $Winget $arguments -TimeoutSeconds 300 -LogPath $Context.LogPath
     Write-BootstrapLog $Context ("winget uninstall ${wingetId}: $($result.Output)")
-    if ($result.ExitCode -eq 0 -and -not (Test-BootstrapWingetInstalled $Winget $wingetId)) {
-        return [pscustomobject]@{ status = 'completed'; message = 'Uninstalled and verified'; details = @{ id = $wingetId; output = $result.Output } }
+    if ($result.ExitCode -eq 0) {
+        for ($attempt = 0; $attempt -lt 10; $attempt++) {
+            if (-not (Test-BootstrapWingetInstalled $Winget $wingetId)) {
+                return [pscustomobject]@{ status = 'completed'; message = 'Uninstalled and verified'; details = @{ id = $wingetId; output = $result.Output } }
+            }
+            Start-Sleep -Seconds 1
+        }
     }
     return [pscustomobject]@{ status = 'failed_uncleaned'; message = "WinGet uninstall failed (exit $($result.ExitCode))"; details = @{ id = $wingetId; output = $result.Output; executionContext = $context } }
 }

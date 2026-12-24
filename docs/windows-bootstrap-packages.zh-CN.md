@@ -119,12 +119,12 @@ WinGet 项 — 相同静默参数，用 `winget list` 验证，清理 `winget-un
 | --- | --- |
 | Obsidian | `Obsidian.Obsidian` |
 | Typora | `appmakes.Typora` |
-| Thunderbird | `Mozilla.Thunderbird` |
+| Thunderbird | `Mozilla.Thunderbird` — `D:\Program Files\Mozilla Thunderbird` |
 | Telegram | `Telegram.TelegramDesktop` |
 | Steam | `Valve.Steam` |
 | CC-Switch | `farion1231.CC-Switch` |
 | Clash Verge Rev | `ClashVergeRev.ClashVergeRev` |
-| Zen Browser | `Zen-Team.Zen-Browser` |
+| Zen Browser | `Zen-Team.Zen-Browser` — `D:\Program Files\Zen Browser` |
 | Raycast | `9PFXXSHC64H3`（Microsoft Store 源） |
 | 百度网盘 | `Baidu.BaiduNetdisk` |
 | 夸克网盘 | `Alibaba.QuarkCloudDrive` |
@@ -136,7 +136,7 @@ WinGet 项 — 相同静默参数，用 `winget list` 验证，清理 `winget-un
 | Google Chrome | `Google.Chrome` |
 | Python 3.14 | `Python.Python.3.14` |
 | Node.js LTS | `OpenJS.NodeJS.LTS` |
-| GitHub CLI | `GitHub.cli` |
+| GitHub CLI | `GitHub.cli` — `D:\Program Files\GitHub CLI` |
 | 7-Zip | `7zip.7zip` |
 | Notepad4 | `zufuliu.notepad4`（[GitHub](https://github.com/zufuliu/notepad4)） |
 | SumatraPDF | `SumatraPDF.SumatraPDF`（[GitHub](https://github.com/sumatrapdfreader/sumatrapdf)） |
@@ -228,7 +228,7 @@ PotPlayer 显式 handoff 命令（从 normal、非提权桌面终端运行）：
 
 ## 安装位置策略
 
-当 `D:` 是本地固定磁盘（`DriveType 3`）且剩余空间不少于 10 GB 时，声明了 `installLocation` 的项会通过 WinGet `--location` 尝试装到该目录；否则使用系统盘上的同一相对路径。忽略该请求的安装器仍会正常安装，运行时记录 `attemptedLocation`，并在 `locationProbe` 命中时记录 `actualLocation`——报告不会声称未发生的迁移。Git、Visual Studio Code、PyCharm Community Edition、Firefox、7-Zip、Notepad4、SumatraPDF、Quicker、PixPin、Codex CLI、Claude Code、OpenCode CLI、Pi CLI 与 oh-my-pi 是已验证试点。
+当 `D:` 是本地固定磁盘（`DriveType 3`）且剩余空间不少于 10 GB 时，声明了 `installLocation` 的项会通过 WinGet `--location` 尝试装到该目录；否则使用系统盘上的同一相对路径。忽略该请求的安装器仍会正常安装，运行时记录 `attemptedLocation`，并在 `locationProbe` 命中时记录 `actualLocation`——报告不会声称未发生的迁移。Git、Visual Studio Code、PyCharm Community Edition、Firefox、7-Zip、Notepad4、SumatraPDF、Quicker、PixPin、Thunderbird、Zen Browser、GitHub CLI、Codex CLI、Claude Code、OpenCode CLI、Pi CLI 与 oh-my-pi 是已验证试点。
 
 Git、Visual Studio Code、PyCharm 安装器仍需 `--scope machine`；其余声明位置偏好的项使用各自已在 guest 验证的 scope 契约。上述试点均解析到 `D:\Program Files\...`。Chrome 忽略了请求位置，Python 的 Burn 安装器在探测中改写了它，因此两项不声明 `installLocation`；Edge 保持 Windows 管理的默认位置。
 

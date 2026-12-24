@@ -42,6 +42,9 @@
       "checksum": "winget-source-signed",
       "verification": {"type": "command", "command": "thunderbird.exe", "args": ["--version"]},
       "verifyCommand": "thunderbird.exe",
+      "installLocation": "D:\\Program Files\\Mozilla Thunderbird",
+      "locationSupport": "nsis",
+      "locationProbe": "thunderbird.exe",
       "cleanupMode": "winget-uninstall-if-new"
     },
     {
@@ -109,6 +112,9 @@
       "source": "winget:Zen-Team.Zen-Browser",
       "checksum": "winget-source-signed",
       "verification": {"type": "winget-list", "command": "Zen-Team.Zen-Browser", "args": [], "expected": "installed in winget list"},
+      "installLocation": "D:\\Program Files\\Zen Browser",
+      "locationSupport": "nsis",
+      "locationProbe": "zen.exe",
       "cleanupMode": "winget-uninstall-if-new"
     },
     {
@@ -318,6 +324,9 @@
       "source": "winget:GitHub.cli",
       "checksum": "winget-source-signed",
       "verification": {"type": "winget-list", "command": "GitHub.cli", "args": [], "expected": "installed in winget list"},
+      "installLocation": "D:\\Program Files\\GitHub CLI",
+      "locationSupport": "msi",
+      "locationProbe": "gh.exe",
       "cleanupMode": "winget-uninstall-if-new"
     },
     {

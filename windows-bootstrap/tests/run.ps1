@@ -778,6 +778,16 @@ try {
         Assert-Test ($fullHash -ne $filteredHash) 'optional filtering did not change the plan hash'
     }
 
+    Invoke-TestCase 'WinGet uninstall tolerates delayed ARP removal' {
+        $core = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'windows-bootstrap\lib\Bootstrap.Core.ps1'))
+        $start = $core.IndexOf('function Invoke-BootstrapWingetUninstall')
+        $end = $core.IndexOf('function Test-BootstrapWingetListOutput')
+        Assert-Test ($start -ge 0 -and $end -gt $start) 'uninstall function is not delimited'
+        $body = $core.Substring($start, $end - $start)
+        Assert-Test ($body -match 'for \(\$attempt = 0; \$attempt -lt 10; \$attempt\+\+\)') 'uninstall verification must poll for delayed ARP removal'
+        Assert-Test ($body.IndexOf('Test-BootstrapWingetInstalled') -lt $body.IndexOf('Start-Sleep -Seconds 1')) 'uninstall must check before sleeping'
+    }
+
     Invoke-TestCase 'optional uninstall is a separate operation' {
         $scriptText = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'windows-bootstrap\install.ps1'))
         Assert-Test ($scriptText -match 'if \(\$UninstallOptional\)') 'uninstall operation is not wired'
@@ -800,6 +810,21 @@ try {
             Assert-Test ($item.silentInstallArgs -contains '--scope') 'machine package is missing --scope'
             Assert-Test ($item.silentInstallArgs -contains 'machine') 'machine package is missing the machine scope value'
             Assert-Test (-not (Test-BootstrapWinGetUserScope -InstallArguments @($item.silentInstallArgs))) 'machine package must not declare user scope'
+        }
+    }
+
+    Invoke-TestCase 'Thunderbird, Zen Browser, and GitHub CLI carry D: location preferences' {
+        $items = @(Get-BootstrapManifestItems (Join-Path $script:RepoRoot 'windows-bootstrap\packages') @('optional.json'))
+        foreach ($expected in @(
+            [pscustomobject]@{ Name = 'Thunderbird'; Id = 'Mozilla.Thunderbird'; Location = 'D:\Program Files\Mozilla Thunderbird'; Support = 'nsis'; Probe = 'thunderbird.exe' },
+            [pscustomobject]@{ Name = 'Zen Browser'; Id = 'Zen-Team.Zen-Browser'; Location = 'D:\Program Files\Zen Browser'; Support = 'nsis'; Probe = 'zen.exe' },
+            [pscustomobject]@{ Name = 'GitHub CLI'; Id = 'GitHub.cli'; Location = 'D:\Program Files\GitHub CLI'; Support = 'msi'; Probe = 'gh.exe' }
+        )) {
+            $item = @($items | Where-Object { [string](Get-BootstrapObjectProperty $_ 'wingetId') -eq $expected.Id })[0]
+            Assert-Test ($null -ne $item) "package missing: $($expected.Id)"
+            Assert-Equal ([string]$item.installLocation) $expected.Location 'installLocation changed'
+            Assert-Equal ([string]$item.locationSupport) $expected.Support 'locationSupport changed'
+            Assert-Equal ([string]$item.locationProbe) $expected.Probe 'locationProbe changed'
         }
     }
 
