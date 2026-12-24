@@ -78,4 +78,18 @@ WSL2 Ubuntu 按 Linux 服务器处理。安装器会检测 WSL，但目前不写
 
 `./tests/linux.sh` 在临时 HOME 中运行，使用 stub 化 `apt-get`、`sudo`、`chsh`、`getent`、`zsh`、`git`、`curl`、`wget` 与 `tmux`，绝不真正调用 apt、sudo、网络或 `chsh`。覆盖：组件选择、非 Linux 与不支持发行版的拒绝、apt 调用、受管 loader 写入、回滚、zim/tmux 引导、固定二进制下载（含校验和不匹配失败）以及登录 Shell 切换。
 
-沙箱测试不认证 Ubuntu/Debian 或 WSL2 真机上的实际安装，请在目标主机单独验证。
+沙箱测试不认证真机上的实际安装，请在目标主机单独验证。
+
+### WSL2 验收记录（2026-12-24）
+
+使用官方镜像新建一次性实例（`wsl --install -d Ubuntu-24.04 --no-launch --web-download`；WSL 2.7.12、Ubuntu 24.04.5 LTS、内核 `6.18.33.2-microsoft-standard-WSL2`），创建非 root 用户 `tester`，将 `c3c34a1` 提交的仓库复制到其 `~/.config`。执行 `./linux/install.sh --no-shell-switch` 全部阶段通过：
+
+- apt 安装 `git`、`zsh`、`tmux`
+- `zim` 克隆 13 个配置模块并生成 `~/.zim/init.zsh`
+- `tmux` 克隆 TPM 并安装插件；`verify` 在临时 server 中加载 `tmux/tmux.conf`
+- `fzf` 0.76.0、`starship` 1.28.1、`cc-switch` 5.13.0 下载、SHA-256 校验并安装到 `~/.local/bin`
+- `zsh -ic` 加载受管 loader，`fzf --zsh` 与 `starship init zsh` 均正常；首次启动有一条既有的 zim completion 顺序警告（不影响使用）
+- 第二次运行识别已安装二进制并幂等完成
+- `--rollback <first-run-id>` 移除了受管 loader、`~/.local/bin` 二进制、`~/.zimrc` 符号链接与 TPM 目录
+
+测试结束后已注销一次性发行版（`wsl --unregister Ubuntu-24.04`）。该记录只认证本次测试的 WSL2 路径；裸机 Ubuntu/Debian 仍未验证。

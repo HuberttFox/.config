@@ -78,4 +78,18 @@ WSL2 Ubuntu is treated as a Linux server. The installer detects WSL but currentl
 
 `./tests/linux.sh` runs in a temporary HOME with stubbed `apt-get`, `sudo`, `chsh`, `getent`, `zsh`, `git`, `curl`, `wget`, and `tmux`. It never invokes apt, sudo, network access, or `chsh` for real. Coverage: component selection, non-Linux and unsupported-distribution rejection, apt invocation, managed loader writes, rollback, zim/tmux bootstrap, pinned binary downloads (including a checksum-mismatch failure), and login-shell switching.
 
-The sandbox suite does not certify real-host installation on Ubuntu/Debian or WSL2; validate those on the target host separately.
+The sandbox suite does not certify real-host installation; validate those on the target host separately.
+
+### WSL2 acceptance record (2026-12-24)
+
+A disposable instance was created from the official image (`wsl --install -d Ubuntu-24.04 --no-launch --web-download`; WSL 2.7.12, Ubuntu 24.04.5 LTS, kernel `6.18.33.2-microsoft-standard-WSL2`), a non-root `tester` user was created, and the repository at `c3c34a1` was copied to `~/.config`. Running `./linux/install.sh --no-shell-switch` completed every stage:
+
+- apt installed `git`, `zsh`, and `tmux`
+- `zim` cloned its 13 configured modules and generated `~/.zim/init.zsh`
+- `tmux` cloned TPM and installed plugins; `verify` sourced `tmux/tmux.conf` in a throwaway server
+- `fzf` 0.76.0, `starship` 1.28.1, and `cc-switch` 5.13.0 were downloaded, SHA-256 verified, and installed to `~/.local/bin`
+- `zsh -ic` loaded the managed loaders and confirmed `fzf --zsh` and `starship init zsh` work; the first start printed a pre-existing zim completion-order warning (non-fatal)
+- a second run reported the already-installed binaries and finished idempotently
+- `--rollback <first-run-id>` removed the managed loaders, `~/.local/bin` binaries, `~/.zimrc` symlink, and TPM directory
+
+The disposable distribution was unregistered (`wsl --unregister Ubuntu-24.04`) after the test. This certifies only the tested WSL2 path; bare-metal Ubuntu/Debian hosts remain unverified.

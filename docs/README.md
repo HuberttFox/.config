@@ -30,5 +30,5 @@ Technical documentation for the dotfiles bootstrap repository.
 - Agent guidelines: [AGENTS.md](../AGENTS.md)
 - Linux/WSL installer: `./linux/install.sh` (see [linux.md](linux.md)) — server-only Ubuntu LTS/Debian and WSL2 Ubuntu; `--only`, `--skip`, `--no-shell-switch`, `--rollback`.
 - macOS sandbox tests: `./tests/integration.sh`
-- Linux sandbox tests: `./tests/linux.sh`; they do not certify a real Ubuntu/Debian host or WSL2 installation.
+- Linux sandbox tests: `./tests/linux.sh`; WSL2 acceptance evidence is recorded in [linux.md](linux.md), bare-metal Ubuntu/Debian remains uncertified.
 - Windows portable tests: `pwsh -NoProfile -File .\tests\windows\run.ps1`; they are not Windows-native acceptance.

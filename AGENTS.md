@@ -100,7 +100,8 @@ WSLg components belong here.
   rollback command.
 - `./tests/linux.sh` must never invoke real apt-get, sudo, network downloads,
   or `chsh`; stub commands in a temporary HOME. The suite does not certify
-  real-host Ubuntu/Debian or WSL2 installs.
+  real-host installs; the disposable WSL2 acceptance is recorded in
+  `docs/linux.md` and bare-metal Ubuntu/Debian remains unverified.
 - WSL is detected but the installer writes no Windows interop configuration;
   `/etc/wsl.conf` guidance stays manual in `docs/linux.md`.
 

@@ -30,5 +30,5 @@ dotfiles 引导仓库的技术文档。
 - Linux/WSL 安装器：`./linux/install.sh`（见 [linux.zh-CN.md](linux.zh-CN.md)）— 仅服务器 Ubuntu LTS/Debian 与 WSL2 Ubuntu；支持 `--only`、`--skip`、`--no-shell-switch`、`--rollback`。
 - 代理指南：[AGENTS.md](../AGENTS.md)
 - macOS 沙箱测试：`./tests/integration.sh`
-- Linux 沙箱测试：`./tests/linux.sh`；不等于真实 Ubuntu/Debian 主机或 WSL2 的原生验收。
+- Linux 沙箱测试：`./tests/linux.sh`；WSL2 验收证据见 [linux.zh-CN.md](linux.zh-CN.md)，裸机 Ubuntu/Debian 仍未认证。
 - Windows 便携测试：`pwsh -NoProfile -File .\tests\windows\run.ps1`；不等于 Windows 原生验收。
