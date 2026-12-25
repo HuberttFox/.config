@@ -67,14 +67,14 @@ Windows Git Bash/MSYS2/Cygwin 下，[`bootstrap.sh`](bootstrap.sh) 转发到完�
 [`linux/install.sh`](linux/) 管理 Ubuntu LTS/Debian 服务器与 WSL2 Ubuntu LTS。仅面向服务器：不包含桌面环境、GUI 应用、输入法或字体。
 
 ```bash
-./linux/install.sh                      # 基础 Shell 环境 + cc-switch CLI
-./linux/install.sh --only git,zsh,zim,tmux,fzf,starship,cc-switch-cli
+./linux/install.sh                      # 基础 Shell 环境 + cc-switch CLI + AI 编码 CLI
+./linux/install.sh --only git,zsh,zim,tmux,fzf,starship,cc-switch-cli,codex,claude-code,opencode,pi,oh-my-pi
 ./linux/install.sh --list
 ./linux/install.sh --no-shell-switch
 ./linux/install.sh --rollback latest
 ```
 
-apt 不提供的第三方二进制（fzf、starship、cc-switch-cli）按版本 + SHA-256 固定并安装到 `~/.local/bin`。组件、固定校验和、登录 Shell 行为与 WSL 说明见 [Linux 与 WSL 指南](docs/linux.zh-CN.md)。
+apt 不提供的第三方二进制（fzf、starship、cc-switch-cli、codex、claude-code、opencode、pi、oh-my-pi）按版本 + SHA-256 固定并安装到 `~/.local/bin`；Pi 的应用目录位于 `~/.local/share/pi`。组件、固定校验和、登录 Shell 行为与 WSL 说明见 [Linux 与 WSL 指南](docs/linux.zh-CN.md)。
 
 ## 组件
 

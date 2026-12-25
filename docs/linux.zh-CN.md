@@ -10,11 +10,11 @@
 # 根目录启动器：检测 Linux/WSL 后执行本安装器（参数相同）
 ./bootstrap.sh
 
-# 安装全部组件（服务器 Shell 环境 + cc-switch CLI）
+# 安装全部组件（服务器 Shell 环境、cc-switch CLI、AI 编码 CLI）
 ./linux/install.sh
 
 # 指定组件
-./linux/install.sh --only git,zsh,zim,tmux,fzf,starship,cc-switch-cli
+./linux/install.sh --only git,zsh,zim,tmux,fzf,starship,cc-switch-cli,codex,claude-code,opencode,pi,oh-my-pi
 
 # 列出组件
 ./linux/install.sh --list
@@ -39,18 +39,30 @@
 | `fzf` | — | 固定版本 `v0.76.0` 二进制 → `~/.local/bin/fzf` | `fzf --version`、`fzf --zsh` |
 | `starship` | — | 固定版本 `v1.28.1` musl 二进制 → `~/.local/bin/starship` | `starship --version` |
 | `cc-switch-cli` | — | 固定版本 `v5.13.0` musl 二进制 → `~/.local/bin/cc-switch` | `cc-switch --version` |
+| `codex` | — | 固定版本 `v0.180.0` musl 二进制 → `~/.local/bin/codex` | `codex --version` |
+| `claude-code` | — | 固定版本 `v2.1.358` 二进制 → `~/.local/bin/claude` | `claude --version` |
+| `opencode` | — | 固定版本 `v2.6.7` 二进制 → `~/.local/bin/opencode` | `opencode --version` |
+| `pi` | — | 固定版本 `v1.11.0` 应用归档 → `~/.local/share/pi`，启动器符号链接 `~/.local/bin/pi` | `pi --version`、应用资源存在 |
+| `oh-my-pi` | — | 固定版本 `v19.8.14` 二进制 → `~/.local/bin/omp` | `omp --version` |
 
 Ubuntu 24.04 自带 fzf 0.44，早于 `fzf --zsh`（需要 >= 0.48）；仓库的 `zsh/fzf.zsh` 依赖该参数，因此 fzf 从固定的 GitHub release 安装而不是 apt。
 
+AI 编码 CLI 使用固定版本的 GitHub release。认证、provider 配置与运行时状态仍由用户管理；安装器不写入任何 agent 配置或凭据。
+
 ## 固定版本下载
 
-每个下载在安装前都会校验内嵌 SHA-256；x86_64 与 aarch64 归档均固定，归档根目录必须包含预期的二进制。
+每个下载在安装前都会校验内嵌 SHA-256；x86_64 与 aarch64 资产均固定。二进制归档按记录的二进制名提取并安装到 `~/.local/bin`；Pi 归档解包为完整 `pi/` 应用目录放到 `~/.local/share/pi`，并创建启动器符号链接。
 
 | 组件 | Release | 归档 | SHA-256 |
 | --- | --- | --- | --- |
 | `fzf` | `v0.76.0`（`junegunn/fzf`） | `fzf-0.76.0-linux_amd64.tar.gz` / `-linux_arm64.tar.gz` | `7eb7b8db41cd3d996979cc816e79221613aa841ab895943b4156fca44177d4a5` / `1c392676742a34bbadbfd8d8b5223836016a6da9afdc35e6785e32d57d5e85b4` |
 | `starship` | `v1.28.1`（`starship/starship`） | `starship-x86_64-unknown-linux-musl.tar.gz` / `starship-aarch64-unknown-linux-musl.tar.gz` | `e37c84a07c3ed34da273934c2474380ddac1f1c67a6593051e8a938b04e3e168` / `d75976c3c9dc52da148657e7615ac04f7aa93ae0c87e5c67cd938e252812bdb4` |
 | `cc-switch-cli` | `v5.13.0`（`SaladDay/cc-switch-cli`） | `cc-switch-cli-linux-x64-musl.tar.gz` / `-arm64-musl.tar.gz` | `ab7445fd71fff0f61a52356e87f198d5f1aaab6da6dd28eaf9cc7f68118bcf71` / `56ba6479c66078685d1cb23ac10c71fe44141c02cf84083fb0d0bd1ab5079e35` |
+| `codex` | `rust-v0.180.0`（`openai/codex`） | `codex-x86_64-unknown-linux-musl.tar.gz` / `codex-aarch64-unknown-linux-musl.tar.gz` | `5e71d014a798f154f0bf569f7b3b580b6506ddc3981fadbe8c7947c9bb8ea008` / `4ed8e88d543f90fb5d695303f739f3ec50a515cf1d8cf04f6c24e3d5c9b7409c` |
+| `claude-code` | `v2.1.358`（`anthropics/claude-code`） | `claude-linux-x64.tar.gz` / `claude-linux-arm64.tar.gz` | `cbf003942505c24e9974011e5b06e8228db7fda790ec46d0853a9ddddd59a476` / `8c9d329420ad10ea5086dabec1edccaa18233c9fdcc76b61c575c499fcc23f97` |
+| `opencode` | `v2.6.7`（`anomalyco/opencode`） | `opencode-linux-x64.tar.gz` / `opencode-linux-arm64.tar.gz` | `528ca8f31e1260ac12e3a1898227637fec5254fd0286f0b56dbe740b8ba87217` / `0dfa90d9c80b232d017b6d14432306e47ed491eb9e99efdf2a8c2b4e261ee184` |
+| `pi` | `v1.11.0`（`earendil-works/pi`） | `pi-linux-x64.tar.gz` / `pi-linux-arm64.tar.gz` | `347e2f9f2a33eca08b60587e227ea9262772bf1f344708a9b7fc31f7d2bcb6ba` / `d13dfb0ea87bbac2b740b7a290e44aeded314aef8376a709cb01254528186ca9` |
+| `oh-my-pi` | `v19.8.14`（`can1357/oh-my-pi`） | `omp-linux-x64` / `omp-linux-arm64` | `91383cac9bee60ff5c4c8434a4121766828c4b1e2639c5ef4e0a85637c6a725a` / `443d295404a20375635343310c8d74aa1edb95f807e10b70ff26416da48a2432` |
 
 ## cc-switch CLI
 
@@ -79,7 +91,7 @@ WSL2 Ubuntu 按 Linux 服务器处理。安装器会检测 WSL，但目前不写
 
 ## 验证
 
-`./tests/linux.sh` 在临时 HOME 中运行，使用 stub 化 `apt-get`、`sudo`、`chsh`、`getent`、`zsh`、`git`、`curl`、`wget` 与 `tmux`，绝不真正调用 apt、sudo、网络或 `chsh`。覆盖：组件选择、非 Linux 与不支持发行版的拒绝、apt 调用、受管 loader 写入、回滚、zim/tmux 引导、固定二进制下载（含校验和不匹配失败）以及登录 Shell 切换。
+`./tests/linux.sh` 在临时 HOME 中运行，使用 stub 化 `apt-get`、`sudo`、`chsh`、`getent`、`zsh`、`git`、`curl`、`wget` 与 `tmux`，绝不真正调用 apt、sudo、网络或 `chsh`。覆盖：组件选择、非 Linux 与不支持发行版的拒绝、apt 调用、受管 loader 写入、回滚、zim/tmux 引导、固定二进制下载（含归档重命名、应用目录安装、裸二进制安装与校验和不匹配失败）以及登录 Shell 切换。
 
 沙箱测试不认证真机上的实际安装，请在目标主机单独验证。
 
@@ -96,3 +108,5 @@ WSL2 Ubuntu 按 Linux 服务器处理。安装器会检测 WSL，但目前不写
 - `--rollback <first-run-id>` 移除了受管 loader、`~/.local/bin` 二进制、`~/.zimrc` 符号链接与 TPM 目录
 
 测试结束后已注销一次性发行版（`wsl --unregister Ubuntu-24.04`）。该记录只认证本次测试的 WSL2 路径；裸机 Ubuntu/Debian 仍未验证。
+
+AI CLI 组件（`codex`、`claude-code`、`opencode`、`pi`、`oh-my-pi`）是在本次验收之后新增的，仅由沙箱测试覆盖；目前尚无它们的实机 WSL2 或裸机验收记录。

@@ -111,13 +111,28 @@ linux_expected_asset_sha256() {
   printf '%s\n' "$pinned"
 }
 
+linux_fetch_verified() {
+  local url="$1"
+  local expected_sha="$2"
+  local asset="$3"
+  local dest="$4"
+  local actual
+  linux_download "$url" "$dest"
+  actual="$(linux_sha256_file "$dest")"
+  if [[ "$actual" != "$expected_sha" ]]; then
+    printf '[ERROR] Checksum mismatch for %s: expected %s, got %s\n' "$asset" "$expected_sha" "$actual" >&2
+    return 1
+  fi
+}
+
 linux_install_tarball_binary() {
   local url="$1"
   local expected_sha="$2"
   local asset="$3"
   local binary="$4"
+  local member="${5:-$4}"
   local target="$HOME/.local/bin/$binary"
-  local tmpdir actual staged seq
+  local tmpdir seq staged
 
   if [[ -x "$target" ]]; then
     log "$binary already installed: $target"
@@ -125,23 +140,85 @@ linux_install_tarball_binary() {
   fi
 
   tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-download.XXXXXX")"
-  linux_download "$url" "$tmpdir/$asset"
-  actual="$(linux_sha256_file "$tmpdir/$asset")"
-  if [[ "$actual" != "$expected_sha" ]]; then
+  if ! linux_fetch_verified "$url" "$expected_sha" "$asset" "$tmpdir/$asset"; then
     rm -rf "$tmpdir"
-    die "Checksum mismatch for $asset: expected $expected_sha, got $actual"
+    exit 1
   fi
   tar -xzf "$tmpdir/$asset" -C "$tmpdir"
-  if [[ ! -f "$tmpdir/$binary" ]]; then
+  if [[ ! -f "$tmpdir/$member" ]]; then
     rm -rf "$tmpdir"
-    die "Archive did not contain $binary: $asset"
+    die "Archive did not contain $member: $asset"
   fi
   ensure_dir "$(dirname "$target")"
   seq="$(transaction_prepare "$target" "$CURRENT_COMPONENT")"
   staged="$target.dotfiles-tmp.$$"
-  install -m 0755 "$tmpdir/$binary" "$staged"
+  install -m 0755 "$tmpdir/$member" "$staged"
   mv -f "$staged" "$target"
   transaction_applied "$seq" "$target"
   rm -rf "$tmpdir"
   log "Installed $binary -> $target"
+}
+
+linux_install_raw_binary() {
+  local url="$1"
+  local expected_sha="$2"
+  local asset="$3"
+  local binary="$4"
+  local target="$HOME/.local/bin/$binary"
+  local tmpdir seq staged
+
+  if [[ -x "$target" ]]; then
+    log "$binary already installed: $target"
+    return 0
+  fi
+
+  tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-download.XXXXXX")"
+  if ! linux_fetch_verified "$url" "$expected_sha" "$asset" "$tmpdir/$asset"; then
+    rm -rf "$tmpdir"
+    exit 1
+  fi
+  ensure_dir "$(dirname "$target")"
+  seq="$(transaction_prepare "$target" "$CURRENT_COMPONENT")"
+  staged="$target.dotfiles-tmp.$$"
+  install -m 0755 "$tmpdir/$asset" "$staged"
+  mv -f "$staged" "$target"
+  transaction_applied "$seq" "$target"
+  rm -rf "$tmpdir"
+  log "Installed $binary -> $target"
+}
+
+linux_install_tarball_app() {
+  local url="$1"
+  local expected_sha="$2"
+  local asset="$3"
+  local archive_dir="$4"
+  local binary="$5"
+  local app_dir="$HOME/.local/share/$archive_dir"
+  local target="$HOME/.local/bin/$binary"
+  local tmpdir seq
+
+  if [[ -x "$app_dir/$binary" ]]; then
+    log "$binary already installed: $app_dir/$binary"
+    ensure_symlink "$app_dir/$binary" "$target"
+    return 0
+  fi
+
+  tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-download.XXXXXX")"
+  if ! linux_fetch_verified "$url" "$expected_sha" "$asset" "$tmpdir/$asset"; then
+    rm -rf "$tmpdir"
+    exit 1
+  fi
+  tar -xzf "$tmpdir/$asset" -C "$tmpdir"
+  if [[ ! -x "$tmpdir/$archive_dir/$binary" ]]; then
+    rm -rf "$tmpdir"
+    die "Archive did not contain executable $archive_dir/$binary: $asset"
+  fi
+  ensure_dir "$(dirname "$app_dir")"
+  seq="$(transaction_prepare "$app_dir" "$CURRENT_COMPONENT")"
+  rm -rf "$app_dir"
+  mv "$tmpdir/$archive_dir" "$app_dir"
+  transaction_applied "$seq" "$app_dir"
+  ensure_symlink "$app_dir/$binary" "$target"
+  rm -rf "$tmpdir"
+  log "Installed $binary -> $target ($app_dir)"
 }

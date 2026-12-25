@@ -49,9 +49,41 @@ linux_sha256_file() {
   fi
 }
 
+make_raw_fixture() {
+  local asset="$1"
+  local version_line="$2"
+  local out="$STUB_STATE/fixtures/$asset"
+  cat > "$out" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "$version_line"
+exit 0
+EOF
+  chmod +x "$out"
+  linux_sha256_file "$out"
+}
+
+make_pi_fixture() {
+  local stage="$TMP_ROOT/fixture-pi"
+  mkdir -p "$stage/pi/export-html"
+  cat > "$stage/pi/pi" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' 'pi 1.11.0'
+exit 0
+EOF
+  chmod +x "$stage/pi/pi"
+  printf '<!doctype html>\n' > "$stage/pi/export-html/index.html"
+  tar -czf "$STUB_STATE/fixtures/pi.tar.gz" -C "$stage" pi
+  linux_sha256_file "$STUB_STATE/fixtures/pi.tar.gz"
+}
+
 export LINUX_TEST_FZF_SHA256="$(make_fixture fzf fzf '0.76.0 (test)')"
 export LINUX_TEST_STARSHIP_SHA256="$(make_fixture starship starship 'starship 1.28.1')"
 export LINUX_TEST_CC_SWITCH_SHA256="$(make_fixture cc-switch cc-switch 'cc-switch 5.13.0')"
+export LINUX_TEST_CODEX_SHA256="$(make_fixture codex codex-x86_64-unknown-linux-musl 'codex 0.180.0')"
+export LINUX_TEST_CLAUDE_CODE_SHA256="$(make_fixture claude claude '2.1.358 (Claude Code)')"
+export LINUX_TEST_OPENCODE_SHA256="$(make_fixture opencode opencode '2.6.7')"
+export LINUX_TEST_PI_SHA256="$(make_pi_fixture)"
+export LINUX_TEST_OH_MY_PI_SHA256="$(make_raw_fixture omp-linux-x64 'omp 19.8.14')"
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 assert_file() { [[ -f "$1" ]] || fail "missing file $1"; }
@@ -137,6 +169,21 @@ EOF
       *cc-switch-cli-linux-x64-musl.tar.gz)
         cp "$STUB_STATE/fixtures/cc-switch.tar.gz" "$out"
         ;;
+      *codex-x86_64-unknown-linux-musl.tar.gz)
+        cp "$STUB_STATE/fixtures/codex.tar.gz" "$out"
+        ;;
+      *claude-linux-x64.tar.gz)
+        cp "$STUB_STATE/fixtures/claude.tar.gz" "$out"
+        ;;
+      *opencode-linux-x64.tar.gz)
+        cp "$STUB_STATE/fixtures/opencode.tar.gz" "$out"
+        ;;
+      *pi-linux-x64.tar.gz)
+        cp "$STUB_STATE/fixtures/pi.tar.gz" "$out"
+        ;;
+      *omp-linux-x64)
+        cp "$STUB_STATE/fixtures/omp-linux-x64" "$out"
+        ;;
       *zimfw.zsh)
         cat > "$out" <<'EOF'
 if [[ "${1:-}" == init ]]; then
@@ -172,7 +219,7 @@ run_installer() { "$ROOT_DIR/linux/install.sh" --no-shell-switch "$@"; }
 
 printf 'case: --list lists linux components\n'
 list_output="$("$ROOT_DIR/linux/install.sh" --list)"
-for component in git zsh zim tmux fzf starship cc-switch-cli; do
+for component in git zsh zim tmux fzf starship cc-switch-cli codex claude-code opencode pi oh-my-pi; do
   grep -q "^$component	" <<< "$list_output" || fail "--list missing $component"
 done
 
@@ -233,6 +280,36 @@ done
 assert_contains "$STUB_LOG" 'fzf-0.76.0-linux_amd64.tar.gz'
 assert_contains "$STUB_LOG" 'starship-x86_64-unknown-linux-musl.tar.gz'
 assert_contains "$STUB_LOG" 'cc-switch-cli-linux-x64-musl.tar.gz'
+
+printf 'case: AI CLI binaries install and verify\n'
+: > "$STUB_LOG"
+run_installer --only codex,claude-code,opencode,pi,oh-my-pi >/dev/null
+for binary in codex claude opencode omp; do
+  assert_file "$HOME/.local/bin/$binary"
+  [[ -x "$HOME/.local/bin/$binary" ]] || fail "$binary is not executable"
+done
+[[ -L "$HOME/.local/bin/pi" ]] || fail 'pi launcher is not a symlink'
+assert_file "$HOME/.local/share/pi/pi"
+assert_file "$HOME/.local/share/pi/export-html/index.html"
+assert_contains "$STUB_LOG" 'codex-x86_64-unknown-linux-musl.tar.gz'
+assert_contains "$STUB_LOG" 'claude-linux-x64.tar.gz'
+assert_contains "$STUB_LOG" 'opencode-linux-x64.tar.gz'
+assert_contains "$STUB_LOG" 'pi-linux-x64.tar.gz'
+assert_contains "$STUB_LOG" 'omp-linux-x64'
+
+printf 'case: rollback removes AI CLI binaries, pi directory, and launcher\n'
+"$ROOT_DIR/linux/install.sh" --rollback latest >/dev/null
+for binary in codex claude opencode pi omp; do
+  assert_absent "$HOME/.local/bin/$binary"
+done
+assert_absent "$HOME/.local/share/pi"
+
+printf 'case: raw binary checksum mismatch aborts before installing\n'
+if STUB_BAD_DOWNLOAD=omp-linux-x64 run_installer --only oh-my-pi >/dev/null 2>"$TMP_ROOT/omp-checksum.err"; then
+  fail 'raw binary checksum mismatch accepted'
+fi
+assert_contains "$TMP_ROOT/omp-checksum.err" 'Checksum mismatch'
+assert_absent "$HOME/.local/bin/omp"
 
 printf 'case: checksum mismatch aborts before installing\n'
 rm -f "$HOME/.local/bin/starship"
