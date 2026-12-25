@@ -11,7 +11,7 @@ source "$ROOT_DIR/scripts/lib/brew.sh"
 # shellcheck source=scripts/lib/transaction.sh
 source "$ROOT_DIR/scripts/lib/transaction.sh"
 
-ALL_COMPONENTS=(git zsh zim fzf starship tmux lazygit vim yazi ccswitch mole gh opencode codex claude-code pi)
+ALL_COMPONENTS=(git zsh zim fzf starship tmux lazygit vim yazi ccswitch mole gh opencode codex claude-code pi oh-my-pi)
 SELECTED_COMPONENTS=()
 SKIP_COMPONENTS=()
 NO_SHELL_SWITCH=0

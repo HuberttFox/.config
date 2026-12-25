@@ -10,7 +10,7 @@ source "$ROOT_DIR/scripts/lib/common.sh"
 # shellcheck source=lib/common.sh
 source "$ROOT_DIR/linux/lib/common.sh"
 
-ALL_COMPONENTS=(git zsh zim tmux fzf starship cc-switch-cli codex claude-code opencode pi oh-my-pi)
+ALL_COMPONENTS=(git zsh zim tmux fzf starship cc-switch-cli gh yazi vim lazygit codex claude-code opencode pi oh-my-pi)
 SELECTED_COMPONENTS=()
 SKIP_COMPONENTS=()
 NO_SHELL_SWITCH=0

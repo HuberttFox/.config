@@ -187,6 +187,52 @@ linux_install_raw_binary() {
   log "Installed $binary -> $target"
 }
 
+linux_install_deb_binaries() {
+  local url="$1"
+  local expected_sha="$2"
+  local asset="$3"
+  shift 3
+  local binaries=("$@")
+  local tmpdir seq staged target binary all_installed=1
+
+  [[ ${#binaries[@]} -gt 0 ]] || die "No binaries requested for $asset"
+  command -v dpkg-deb >/dev/null 2>&1 || die "dpkg-deb not found; this installer requires an apt-based distribution"
+  for binary in "${binaries[@]}"; do
+    [[ -x "$HOME/.local/bin/$binary" ]] || all_installed=0
+  done
+  if [[ "$all_installed" == 1 ]]; then
+    log "${binaries[*]} already installed under $HOME/.local/bin"
+    return 0
+  fi
+
+  tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-download.XXXXXX")"
+  if ! linux_fetch_verified "$url" "$expected_sha" "$asset" "$tmpdir/$asset"; then
+    rm -rf "$tmpdir"
+    exit 1
+  fi
+  if ! dpkg-deb -x "$tmpdir/$asset" "$tmpdir/extract"; then
+    rm -rf "$tmpdir"
+    die "Could not extract $asset"
+  fi
+  for binary in "${binaries[@]}"; do
+    if [[ ! -f "$tmpdir/extract/usr/bin/$binary" ]]; then
+      rm -rf "$tmpdir"
+      die "Debian package did not contain usr/bin/$binary: $asset"
+    fi
+  done
+  ensure_dir "$HOME/.local/bin"
+  for binary in "${binaries[@]}"; do
+    target="$HOME/.local/bin/$binary"
+    seq="$(transaction_prepare "$target" "$CURRENT_COMPONENT")"
+    staged="$target.dotfiles-tmp.$$"
+    install -m 0755 "$tmpdir/extract/usr/bin/$binary" "$staged"
+    mv -f "$staged" "$target"
+    transaction_applied "$seq" "$target"
+    log "Installed $binary -> $target"
+  done
+  rm -rf "$tmpdir"
+}
+
 linux_install_tarball_app() {
   local url="$1"
   local expected_sha="$2"

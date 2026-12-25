@@ -70,7 +70,7 @@ EOF
 esac
 STUB
 chmod +x "$TMP_ROOT/bin/stub"
-for name in uname brew git curl zsh ps dscl sudo chsh tmux fzf starship lazygit vim yazi cc-switch mole gh opencode codex claude pi; do
+for name in uname brew git curl zsh ps dscl sudo chsh tmux fzf starship lazygit vim yazi cc-switch mole gh opencode codex claude pi omp; do
   ln -s stub "$TMP_ROOT/bin/$name"
 done
 export PATH="$TMP_ROOT/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -140,6 +140,17 @@ assert_contains "$STUB_LOG" 'brew list --formula pi-coding-agent'
 assert_not_contains "$STUB_LOG" 'brew tap '
 assert_not_contains "$STUB_LOG" 'brew install --cask'
 assert_absent "$HOME/.config/pi"
+
+printf 'case: oh-my-pi formula\n'
+: > "$STUB_LOG"
+run_zsh_installer --only oh-my-pi >/dev/null
+assert_contains "$STUB_LOG" 'brew tap can1357/tap'
+assert_contains "$STUB_LOG" 'brew list --formula omp'
+assert_not_contains "$STUB_LOG" 'brew install --cask'
+tap_line="$(grep -n -F 'brew tap can1357/tap' "$STUB_LOG" | cut -d: -f1)"
+formula_line="$(grep -n -F 'brew list --formula omp' "$STUB_LOG" | cut -d: -f1)"
+[[ "$tap_line" -lt "$formula_line" ]] || fail 'oh-my-pi formula resolved before tap'
+assert_absent "$HOME/.omp"
 
 printf 'case: non-Zsh gate and explicit bootstrap\n'
 rm -f "$HOME/.zprofile" "$HOME/.bash_profile" "$HOME/.profile"

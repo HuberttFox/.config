@@ -130,7 +130,7 @@ The installer never edits `/etc/shells` and never replaces the current shell pro
 Repository configuration is limited to files consumed by retained components or native macOS paths.
 
 - Git and tmux use native XDG paths: `~/.config/git/config`, `~/.config/tmux/tmux.conf`. Legacy `~/.gitconfig` and `~/.tmux.conf` loaders are removed only if they exactly match old installer-generated content; unknown files are preserved with a warning.
-- Ignored local state (`.gitignore`): secrets and local overrides (`.env`, `git/config.local`, `zsh/env.local.zsh`), application/editor configs (`opencode/`, `codex/`, `claude/`, `pi/`, `cursor/`, `vscode/`, `fish/`, etc.), runtime/cache/logs (`.zcompdump*`, `*.log`, `*.tmp`, Raycast extensions, `.serena/`, `.backup/`).
+- Ignored local state (`.gitignore`): secrets and local overrides (`.env`, `git/config.local`, `zsh/env.local.zsh`), application/editor configs (`opencode/`, `codex/`, `claude/`, `pi/`, `omp/`, `cursor/`, `vscode/`, `fish/`, etc.), runtime/cache/logs (`.zcompdump*`, `*.log`, `*.tmp`, Raycast extensions, `.serena/`, `.backup/`).
 - The installer does not claim, configure, or roll back ignored local state.
 
 ## Runtime output and diagnostics
@@ -160,7 +160,7 @@ flowchart TD
 - Component outcomes are explicit: `completed`, `failed`, `failed_uncleaned`, `recovery_required`, `manual_required`. Exit code `1` reflects failed or recovery-required components; manual-only runs exit `0`.
 - Cleanup removes or restores only current-run owned, fingerprint-matching paths; unknown software, AppData, and registry entries are never deleted.
 - Each component prints `[i/N] name - status (duration)` and updates a `Write-Progress` bar; long child output streams into `logs/bootstrap.log` and the report records `logPath`. `-Quiet` keeps only the log, and `-NoProgress` keeps text lines without the bar.
-- When `D:` is a suitable fixed disk, WinGet items with a declared `installLocation` are attempted there (`--location`) and the report records the attempted and actual locations; the system drive remains the fallback.
+- When `D:` is a suitable fixed disk, WinGet items with a declared `installLocation` target there (`--location`), NSIS download items with `locationSupport: nsis` append `/D=<path>`, and AppInstaller items with `installVolume` target the `Drive:\WindowsApps` package volume; the report records attempted and actual locations, and the system drive/default package volume remain the fallback.
 - Optional packages are selectable (`-OptionalItem`, `-SelectAllOptional`, `-NoOptionalSelection`, `-InteractiveOptional`) and removable through the separate `-UninstallOptional` operation; the selection is part of the package-plan hash.
 - The `powershell-profile` component also repairs the CurrentUser execution policy and merges the Windows Terminal appearance/default profile; `-DisableSmartAppControl` is an explicit opt-in that records the previous value. See [Windows bootstrap packages](windows-bootstrap-packages.md) for the exact contracts.
 - The execution record for this lifecycle is in [the acceptance evidence](handoff-windows-rime-native-acceptance-evidence.md).

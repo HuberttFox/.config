@@ -130,6 +130,7 @@
       "checksum": "publisher-signed-msix",
       "publisher": "CN=THE BROWSER COMPANY OF NEW YORK INC.",
       "packageName": "TheBrowserCompany.Dia",
+      "installVolume": "D:\\WindowsApps",
       "verification": {"type": "appx-package", "command": "TheBrowserCompany.Dia", "args": [], "expected": "Get-AppxPackage reports TheBrowserCompany.Dia after a signature-verified install"},
       "cleanupMode": "manual"
     },
@@ -180,6 +181,9 @@
       "architecture": "x64",
       "url": "https://github.com/dwall-rs/dwall/releases/download/v0.2.5/Dwall.Settings_0.2.5_x64-setup.exe",
       "installerType": "nsis",
+      "installLocation": "D:\\Program Files\\dwall",
+      "locationSupport": "nsis",
+      "locationProbe": "Dwall Settings.exe",
       "silentInstallArgs": ["/S"],
       "uninstallCommand": {"type": "registry-uninstall", "args": ["/S"]},
       "source": "download:https://github.com/dwall-rs/dwall/releases/download/v0.2.5/Dwall.Settings_0.2.5_x64-setup.exe",

@@ -2,7 +2,7 @@
 
 **English** | [简体中文](components.zh-CN.md)
 
-Per-component reference for all 16 installer components. Each component script implements a subset of `formulae`, `taps`, `casks`, `apply`, `verify`. See [Architecture](architecture.md) for the component model.
+Per-component reference for all 17 installer components. Each component script implements a subset of `formulae`, `taps`, `casks`, `apply`, `verify`. See [Architecture](architecture.md) for the component model.
 
 ## Summary
 
@@ -24,6 +24,7 @@ Per-component reference for all 16 installer components. Each component script i
 | `codex` | — | cask `codex` | No-op | `codex` available |
 | `claude-code` | — | cask `claude-code` | No-op | `claude` available |
 | `pi` | `pi-coding-agent` | — | No-op | `pi` available |
+| `oh-my-pi` | `omp` | tap `can1357/tap` | No-op | `omp` available |
 
 ## Configuration ownership
 
@@ -41,12 +42,12 @@ Repository-owned config (tracked files consumed at runtime):
 Package-only components — no repository-managed configuration:
 
 - `lazygit`, `vim`, `yazi`, `mole`, `gh`: formula + availability verification only. Auth, accounts, extensions, preferences, and state remain user-managed.
-- `opencode`, `codex`, `claude-code`, `pi`: AI coding agent CLIs, package + availability only. The `opencode` component uses the `anomalyco/tap` tap for up-to-date releases. Auth, accounts, preferences, and runtime state remain user-managed; their config directories (`opencode/`, `codex/`, `claude/`, `pi/`) are gitignored.
+- `opencode`, `codex`, `claude-code`, `pi`, `oh-my-pi`: AI coding agent CLIs, package + availability only. The `opencode` component uses the `anomalyco/tap` tap for up-to-date releases; `oh-my-pi` uses the `can1357/tap` tap and installs the `omp` command. Auth, accounts, preferences, and runtime state remain user-managed; their config directories (`opencode/`, `codex/`, `claude/`, `pi/`, `omp/`) are gitignored.
 - `ccswitch`: tap + cask + availability only. Does not manage CCSwitch preferences, accounts, providers, or application state.
 
 ## Windows bootstrap components
 
-`windows-bootstrap/` is manifest-driven and separate from the 16 macOS components above. Package groups live in `windows-bootstrap/packages/`:
+`windows-bootstrap/` is manifest-driven and separate from the 17 macOS components above. Package groups live in `windows-bootstrap/packages/`:
 
 | Group | File | Contents |
 | --- | --- | --- |

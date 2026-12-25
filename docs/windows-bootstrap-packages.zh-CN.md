@@ -32,6 +32,7 @@ snapshot。见 [Windows Bootstrap 扩展](windows-bootstrap-extensions.zh-CN.md)
 | `installLocation` | 期望的绝对安装目录（如 `D:\Program Files\Git`）；D 盘策略命中时通过 WinGet `--location` 传递 |
 | `locationSupport` | `inno`、`msi`、`nsis`、`exe`、`portable` 或 `none`；`none` 表示该项不传 `--location` |
 | `locationProbe` | 期望目录与回退目录下核对的实际文件，用于报告真实安装位置 |
+| `installVolume` | AppInstaller 包卷存储路径（`Drive:\WindowsApps`）；D 盘策略命中时通过 `Add-AppxPackage -Volume` 传入 |
 | `cleanupMode` | `winget-uninstall-if-new`、`owned-files-only`、`backup-restore` 或 `manual` |
 | `executionContext` | `elevated`（默认）或 `user`；user 项在 UAC 前运行，通过 SID/run-ID 绑定 handoff 导入 |
 | `portableDirectory` | `portable-handoff` 必填；位于 `-PortableAppsRoot` 下的安全相对目录 |
@@ -42,9 +43,9 @@ snapshot。见 [Windows Bootstrap 扩展](windows-bootstrap-extensions.zh-CN.md)
 - `winget` — 先 `winget list --id <id> --exact`。已安装 → `completed`，绝不改动。否则 `winget install --id <id> --exact --source <winget|msstore> <silentInstallArgs>`，再复查。源默认 `winget`；`wingetSource: msstore`（或 `source: msstore:<productId>` 前缀）选择 Microsoft Store 源，用于 Raycast。已有软件绝不卸载或升级。
 - 失败清理 — 安装失败但包已注册时，`cleanupMode: winget-uninstall-if-new` 立即卸载：卸载成功记 `failed_cleaned`，否则 `failed_uncleaned`。
 - 超时 — WinGet 安装与卸载都有上限（安装 900 秒、卸载 300 秒）。卡死的进程树会被终止并记为失败，而不是阻塞整个运行。
-- `download` — 固定直链下载。安装器按 `silentInstallArgs` 运行并设 900 秒上限，随后最多轮询 60 秒等待卸载注册表项。失败时 `cleanupMode: download-uninstall-if-new` 调用已注册卸载器；未完成项保留在失败列表里，`-CleanupFailed` 可重试。
+- `download` — 固定直链下载。安装器按 `silentInstallArgs` 运行并设 900 秒上限，随后最多轮询 60 秒等待卸载注册表项。若清单声明 `installLocation` 且 `locationSupport: nsis`，安装器会在参数末尾追加 `/D=<path>`；参数组装器会保持 `/D=` 无引号，即使 Program Files 路径包含空格。失败时 `cleanupMode: download-uninstall-if-new` 调用已注册卸载器；未完成项保留在失败列表里，`-CleanupFailed` 可重试。
 - `portable-handoff` — 普通用户阶段下载固定 HTTPS PortableApps artifact、校验 SHA-256，然后记录 `manual_required`；绝不调用未经验证的 silent switch。只有显式传 `-LaunchPortableHandoff -PortableAppsRoot <root>` 才会打开已验证的交互安装器；用户完成后，显式传 `-ConfirmPortableHandoff -PortableAppsRoot <root>`，并且预期 launcher 与 core EXE 都存在，才可能记 `completed`。下载缓存位于当前用户 `%LOCALAPPDATA%\WindowsBootstrap\UserPhase\<runId>`；清理绝不删除用户选定的 PortableApps 目标目录。
-- `appinstaller` — 用于没有稳定哈希的滚动 AppInstaller/MSIX 源。需要 `uri`、`packageName` 与 `publisher`，且 `silentInstallArgs` 必须为空。安装器解析 feed、断言包身份/架构/发布者、要求 MSIX 签名由固定发布者签发且为 `Valid`、先安装依赖，最后用 `Get-AppxPackage` 复核。详见 [Dia 小节](#appinstaller-项--dia-browser)。
+- `appinstaller` — 用于没有稳定哈希的滚动 AppInstaller/MSIX 源。需要 `uri`、`packageName` 与 `publisher`，且 `silentInstallArgs` 必须为空。安装器解析 feed、断言包身份/架构/发布者、要求 MSIX 签名由固定发布者签发且为 `Valid`、先安装依赖，最后用 `Get-AppxPackage` 复核。可选 `installVolume` 在 D 盘策略命中时指定 Appx 包卷。详见 [Dia 小节](#appinstaller-项--dia-browser)。
 - `manual` — 不安装、不下载。记录为 `manual_required` 并附 `reason`，运行继续。
 - 普通用户阶段 — 从非提权终端启动 `Run`/`Resume` 时，先只执行 `executionContext: user` 项，再启动管理员 child。源 phase 必须是 non-admin、session ≥1、Medium Mandatory Level；handoff 根目录和文件必须使用受保护 DACL，且仅 owner 与 `SYSTEM` 可访问。child 要求当前 SID、run ID、profile、时间戳、逐项结果集合，以及覆盖全部选中 manifest 项的 canonical SHA-256 全部匹配；随后 Spotify 必须通过 elevated 侧 `winget list` 实况复核才记录成功。已提权启动时无法安全降权，因此 user 项保持 `manual_required`，不会在错误 token 下运行。
 - 其他模式（WSL、字体、RIME 桥接、输入法、托管 profile）由专门的 bootstrap 函数执行。
@@ -161,11 +162,13 @@ The Browser Company 在 Windows 上只提供滚动的 AppInstaller：[`Dia.x64.a
 2. 断言 feed 中 `MainPackage` 的身份：`Name` 精确匹配、`ProcessorArchitecture` 符合声明、`Publisher` DN 包含固定的 `CN=` 组织（子串匹配，因为证书颁发机构会重排 RDN 顺序）。
 3. 要求解析出的 MSIX URL 与 feed 同源，且版本号是合规的点分数字版本。
 4. 下载 MSIX，要求 `Get-AuthenticodeSignature` 报告 `Valid`，并要求签署者主题包含固定的 `CN=`。
-5. 先安装声明的依赖，再用 `-DependencyPath` 与 `-ForceApplicationShutdown` 安装主包，最后用 `Get-AppxPackage` 复核。
+5. 先安装声明的依赖，再用 `-DependencyPath` 与 `-ForceApplicationShutdown` 安装主包，最后用 `Get-AppxPackage` 复核。若声明 `installVolume`，安装器通过 `Get-AppxVolume` 或 `Add-AppxVolume` 解析 `Drive:\WindowsApps`，并将返回的卷传给 `Add-AppxPackage -Volume`。
 
 框架依赖由各自的厂商签名（例如 `Microsoft.VCLibs.140.00.UWPDesktop` 由 Microsoft 签名），因此只校验签名有效性，绝不套用应用自身的固定发布者。
 
-报告会记录解析出的版本、MSIX SHA-256、签名状态与签署者，因此浮动的安装事后仍可审计，尽管哈希不是准入条件。任一步被拒即 `failed_uncleaned` 且不做任何安装。已存在的包会短路为 `completed` / `Already installed`，bootstrap 绝不在用户背后升级。若部署因 `0x80073D02` 失败（有其他应用占用共享框架），结果为 `manual_required` 并列出需关闭的应用。卸载不在范围内（`cleanupMode: manual`）。
+报告会记录解析出的版本、MSIX SHA-256、签名状态与签署者，因此浮动的安装事后仍可审计，尽管哈希不是准入条件。任一步被拒即 `failed_uncleaned` 且不做任何安装。已存在的包会短路为 `completed` / `Already installed`，bootstrap 绝不在用户背后升级或移动它；报告包含其当前安装位置。若部署因 `0x80073D02` 失败（有其他应用占用共享框架），结果为 `manual_required` 并列出需关闭的应用。卸载不在范围内（`cleanupMode: manual`）。
+
+Dia Browser 声明 `installVolume: D:\WindowsApps`。当 `D:` 满足磁盘策略时，bootstrap 注册或复用该包卷并把 MSIX 装到那里；若 `D:` 不符合条件，则使用 Windows 默认包卷。只有实际请求了 D 盘卷时才在报告中记录 `attemptedLocation`，并始终记录 `Get-AppxPackage` 返回的 `actualLocation`。已有包不会被移动到 D 盘。Appx 包卷必须使用 `Drive:\WindowsApps` 布局，因此按用户安装的 MSIX 包不能放进 `D:\Program Files`。
 
 InputTip 是单文件便携 AutoHotkey 程序，通过鼠标指针样式指示当前输入法状态。它的清单项带有 `inputTipConfig` 配置块，因此安装时会一并打开让它真正生效的两项设置：
 
@@ -224,11 +227,13 @@ PotPlayer 显式 handoff 命令（从 normal、非提权桌面终端运行）：
 
 | 项目 | 版本 | URL | SHA-256 | 静默参数 | 验证 | 清理 |
 | --- | --- | --- | --- | --- | --- | --- |
-| dwall | 0.2.5 | `https://github.com/dwall-rs/dwall/releases/download/v0.2.5/Dwall.Settings_0.2.5_x64-setup.exe` | `sha256:c448c0d28843523f6121d9edff7d03dd74f422b83f97d0de42b3087f3a182fee` | `/S` | 卸载注册表项 `Dwall Settings` | download-uninstall-if-new |
+| dwall | 0.2.5 | `https://github.com/dwall-rs/dwall/releases/download/v0.2.5/Dwall.Settings_0.2.5_x64-setup.exe` | `sha256:c448c0d28843523f6121d9edff7d03dd74f422b83f97d0de42b3087f3a182fee` | `/S` | 卸载注册表项 `Dwall Settings`；`D:\Program Files\dwall`（`Dwall Settings.exe`） | download-uninstall-if-new |
+
+`dwall` 声明 `installLocation: D:\Program Files\dwall`、`locationSupport: nsis` 与 `locationProbe: Dwall Settings.exe`。其 Tauri NSIS 安装器默认为 `CurrentUser` 模式，静默安装时会采用 `/D=`；原始 `/D=` 参数路径确保含空格的 Program Files 位置保持无引号形式，符合 NSIS 要求。若主机的 D 盘不符合条件，则在系统盘使用相同相对路径（`C:\Program Files\dwall`）。
 
 ## 安装位置策略
 
-当 `D:` 是本地固定磁盘（`DriveType 3`）且剩余空间不少于 10 GB 时，声明了 `installLocation` 的项会通过 WinGet `--location` 尝试装到该目录；否则使用系统盘上的同一相对路径。忽略该请求的安装器仍会正常安装，运行时记录 `attemptedLocation`，并在 `locationProbe` 命中时记录 `actualLocation`——报告不会声称未发生的迁移。Git、Visual Studio Code、PyCharm Community Edition、Firefox、7-Zip、Notepad4、SumatraPDF、Quicker、PixPin、Thunderbird、Zen Browser、GitHub CLI、Codex CLI、Claude Code、OpenCode CLI、Pi CLI 与 oh-my-pi 是已验证试点。
+当 `D:` 是本地固定磁盘（`DriveType 3`）且剩余空间不少于 10 GB 时，各组件按 provider 机制定向到 D 盘：WinGet 项使用 `--location`，声明 `locationSupport: nsis` 的固定直链项使用 `/D=<path>`，声明 `installVolume` 的 AppInstaller 项使用位于 `Drive:\WindowsApps` 的 Appx 包卷。否则文件路径项回退到系统盘上的同一相对路径，AppInstaller 项使用默认包卷。忽略该请求的安装器仍会正常安装，运行时记录 `attemptedLocation`，并在 `locationProbe` 命中时记录 `actualLocation`——报告不会声称未发生的迁移。Git、Visual Studio Code、PyCharm Community Edition、Firefox、7-Zip、Notepad4、SumatraPDF、Quicker、PixPin、Thunderbird、Zen Browser、GitHub CLI、Codex CLI、Claude Code、OpenCode CLI、Pi CLI 与 oh-my-pi 是已验证试点。`dwall` 与 Dia Browser 已声明 D 盘定向契约；这两项的原生 guest 验收仍待进行。
 
 Git、Visual Studio Code、PyCharm 安装器仍需 `--scope machine`；其余声明位置偏好的项使用各自已在 guest 验证的 scope 契约。上述试点均解析到 `D:\Program Files\...`。Chrome 忽略了请求位置，Python 的 Burn 安装器在探测中改写了它，因此两项不声明 `installLocation`；Edge 保持 Windows 管理的默认位置。
 
@@ -238,6 +243,7 @@ Python 3.14、Node.js LTS 与 GitHub CLI 均按机器范围安装。WinGet 的 P
 
 - 必须补齐全部契约字段；`windows-bootstrap/tests/run.ps1` 内含清单契约回归（缺字段、不支持的架构、缺 WinGet ID）。
 - 只有当 package ID、静默安装、验证、静默卸载全部固定并通过测试后，才把 `manual` 项升级为 `winget`；仅 Microsoft Store 有货的产品使用 `wingetSource: msstore`。user-scope 包必须声明 `executionContext: user` 与 `--scope user`，不得从已提权进程尝试 reverse UAC。
-- 固定直链项必须提供 HTTPS `url`、`sha256:` 校验值、`registry-uninstall` 卸载契约与 `uninstall-registry` 验证显示名；测试覆盖契约与命令行解析。
+- 固定直链项必须提供 HTTPS `url`、`sha256:` 校验值、`registry-uninstall` 卸载契约与 `uninstall-registry` 验证显示名；测试覆盖契约与命令行解析。声明 `installLocation` 的 download 项必须同时声明 NSIS 安装器、`locationSupport: nsis` 与 `locationProbe`。
+- `appinstaller` 项可声明 `installVolume`，且必须是 `Drive:\WindowsApps` 形式的包卷路径。
 - `portable-handoff` 必须提供 HTTPS、固定 SHA-256、`executionContext: user`、`uninstallCommand.type: manual`、安全相对 `portableDirectory` 以及安全相对 launcher/core-executable 布局路径。在存在独立验收过的无人值守安装器契约前，不得增加 silent 参数。
 - 固定发布来源（如字体包）必须带精确 URL 与 SHA-256；WinGet 项依赖 WinGet 源与签名校验。

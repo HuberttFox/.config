@@ -92,12 +92,12 @@ snapshot，不重新读取原始 manifest。完整 schema、模板、approval �
 - 组件失败后继续，状态与报告持久化到 `%ProgramData%\WindowsBootstrap`。
 - WSL 重启通过一次性登录恢复任务续跑；完成后删除任务。
 - WinGet/msstore 只执行 manifest 中有明确 ID 的静默安装；Raycast 走 Microsoft Store 源。Spotify 与 InputTip 固定为 normal-user `--scope user` 阶段，绝不在管理员 token 下启动；只有 protected handoff 导入和 elevated `winget list` 都通过才记为 completed。PotPlayer 采用 PortableApps.com 固定 HTTPS URL + SHA-256 的交互 handoff：默认只下载/校验，绝不伪造静默成功或模拟 GUI。
-- 直链项（dwall）使用固定 HTTPS URL + SHA-256 + 静默参数；安装/卸载都设超时，安装后轮询注册表确认，失败时尝试调用已注册卸载器。
-- D 盘优先：本地固定 D 盘且剩余空间 ≥10 GB 时，带 `installLocation` 的组件通过 `--location` 尝试装到 `D:\Program Files\...`，否则回退系统盘；报告记录 `attemptedLocation`/`actualLocation`，安装器忽略请求时如实反映。
+- 直链项（dwall）使用固定 HTTPS URL + SHA-256 + 静默参数；安装/卸载都设超时，安装后轮询注册表确认，失败时尝试调用已注册卸载器。dwall 声明 `D:\Program Files\dwall`，安装时追加无引号的 NSIS `/D=` 参数，报告记录 `attemptedLocation`/`actualLocation`。
+- D 盘优先：本地固定 D 盘且剩余空间 ≥10 GB 时，带 `installLocation` 的 WinGet 项通过 `--location`、NSIS 直链项通过 `/D=`、带 `installVolume` 的 AppInstaller 项通过 `Drive:\WindowsApps` 包卷尝试装到 D 盘，否则回退系统盘或默认包卷；报告记录 `attemptedLocation`/`actualLocation`，安装器忽略请求时如实反映。
 - **字体**：JetBrains Mono Nerd Font 复制到 `%LOCALAPPDATA%\Microsoft\Windows\Fonts`，并在 `HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts` 以**绝对路径**注册（裸文件名无法被 Windows 加载，旧版条目会被自动修复）；随后用 `AddFontResourceW` 让当前会话立即可用。Terminal 的字体名从已安装家族中探测，避免写到不存在的家族。
 - PowerShell 5.1/7 profile 只替换受管区块，先备份，保留用户内容；同时修复 CurrentUser 执行策略并合并 Terminal 外观。
 - RIME 默认安装 ice、mint、moqi 三个方案（初始激活 mint）；缺少中文语言或输入法 tip 时报告人工处理，不删除已有输入法。
-- **AppInstaller（Dia Browser）**：针对没有稳定哈希的滚动 MSIX 源。只信任固定发布者签名 + 结构断言（同源 HTTPS、包名、架构、`CN=`），版本随上游浮动；报告记录实际版本与 SHA-256 作为审计证据。安装失败（签名不符、非本源、`0x80073D02` 占用）一律不落盘或明确报 `manual_required`，绝不升级已安装的包。
+- **AppInstaller（Dia Browser）**：针对没有稳定哈希的滚动 MSIX 源。只信任固定发布者签名 + 结构断言（同源 HTTPS、包名、架构、`CN=`），版本随上游浮动；报告记录实际版本与 SHA-256 作为审计证据。Dia Browser 声明 `installVolume: D:\WindowsApps`：D 盘策略命中时通过 `Get-AppxVolume`/`Add-AppxVolume` 复用或创建包卷，并用 `Add-AppxPackage -Volume` 安装，报告记录 `attemptedLocation`/`actualLocation`。安装失败（签名不符、非本源、`0x80073D02` 占用）一律不落盘或明确报 `manual_required`，绝不升级或移动已安装的包。
 - 不配置系统代理、WinHTTP、Git identity、SSH key 或自定义环境变量。
 - 清理只删除本次运行记录的 owned paths；不卸载既有软件、不删除未知 AppData/注册表。显式 `-UninstallOptional` 是独立操作，只移除选中的可选项。PotPlayer PortableApps 目标目录始终归用户所有，不属于 bootstrap cleanup。
 

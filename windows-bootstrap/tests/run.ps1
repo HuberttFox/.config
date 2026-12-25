@@ -585,6 +585,67 @@ try {
         Assert-Equal (Get-BootstrapItemInstallLocation $none ([pscustomobject]@{ InstallPolicy = $prefer })) '' 'locationSupport none must disable --location'
     }
 
+    Invoke-TestCase 'download install arguments append NSIS /D and follow drive policy' {
+        $item = [pscustomobject]@{
+            name = 'dwall'
+            mode = 'download'
+            installerType = 'nsis'
+            locationSupport = 'nsis'
+            installLocation = 'D:\Program Files\dwall'
+            locationProbe = 'Dwall Settings.exe'
+            silentInstallArgs = @('/S')
+        }
+        $prefer = [pscustomobject]@{ preferSecondaryDrive = $true }
+        $fallback = [pscustomobject]@{ preferSecondaryDrive = $false }
+        $preferred = Get-BootstrapDownloadInstallArguments $item ([pscustomobject]@{ InstallPolicy = $prefer })
+        Assert-Equal (($preferred.Arguments -join '|')) '/S|/D=D:\Program Files\dwall' 'NSIS /D argument missing or not last'
+        Assert-Equal ([string]$preferred.RequestedLocation) 'D:\Program Files\dwall' 'preferred download location mismatch'
+        $systemDrive = if ([string]::IsNullOrWhiteSpace($env:SystemDrive)) { 'C:' } else { $env:SystemDrive }
+        $fallbackResult = Get-BootstrapDownloadInstallArguments $item ([pscustomobject]@{ InstallPolicy = $fallback })
+        Assert-Equal (($fallbackResult.Arguments -join '|')) ('/S|/D=' + $systemDrive + '\Program Files\dwall') 'fallback download location mismatch'
+    }
+
+    Invoke-TestCase 'dwall and Dia Browser target the D: drive' {
+        $items = @(Get-BootstrapManifestItems (Join-Path $script:RepoRoot 'windows-bootstrap\packages') @('optional.json'))
+        $dwall = @($items | Where-Object { $_.name -eq 'dwall' })[0]
+        Assert-Equal ([string]$dwall.installLocation) 'D:\Program Files\dwall' 'dwall installLocation missing'
+        Assert-Equal ([string]$dwall.locationSupport) 'nsis' 'dwall locationSupport missing'
+        Assert-Equal ([string]$dwall.locationProbe) 'Dwall Settings.exe' 'dwall locationProbe missing'
+        Assert-Test (@($dwall.silentInstallArgs) -contains '/S') 'dwall silent switch missing'
+        $dia = @($items | Where-Object { $_.name -eq 'Dia Browser' })[0]
+        Assert-Equal ([string]$dia.installVolume) 'D:\WindowsApps' 'Dia Browser installVolume missing'
+    }
+
+    Invoke-TestCase 'AppInstaller package volume resolves and reuses the D: volume' {
+        $item = [pscustomobject]@{ name = 'Dia Browser'; installVolume = 'D:\WindowsApps' }
+        $prefer = [pscustomobject]@{ preferSecondaryDrive = $true }
+        $fallback = [pscustomobject]@{ preferSecondaryDrive = $false }
+        Assert-Equal (Get-BootstrapAppxVolumePath $item ([pscustomobject]@{ InstallPolicy = $prefer })) 'D:\WindowsApps' 'preferred Appx volume path mismatch'
+        Assert-Equal (Get-BootstrapAppxVolumePath $item ([pscustomobject]@{ InstallPolicy = $fallback })) '' 'fallback Appx volume path must be empty'
+
+        $existingGet = Get-Command Get-AppxVolume -CommandType Function -ErrorAction SilentlyContinue | Select-Object -First 1
+        $existingAdd = Get-Command Add-AppxVolume -CommandType Function -ErrorAction SilentlyContinue | Select-Object -First 1
+        try {
+            function Get-AppxVolume { return @([pscustomobject]@{ PackageStorePath = 'D:\WindowsApps'; MountPoint = 'D:' }) }
+            function Add-AppxVolume { throw 'Add-AppxVolume must not be called when the volume exists' }
+            $existing = Resolve-BootstrapAppxVolume 'D:\WindowsApps'
+            Assert-Equal ([string]$existing.PackageStorePath) 'D:\WindowsApps' 'existing Appx volume was not reused'
+
+            function Get-AppxVolume { return @() }
+            function Add-AppxVolume {
+                param([string]$Path)
+                return [pscustomobject]@{ PackageStorePath = $Path; MountPoint = 'D:' }
+            }
+            $added = Resolve-BootstrapAppxVolume 'D:\WindowsApps'
+            Assert-Equal ([string]$added.PackageStorePath) 'D:\WindowsApps' 'new Appx volume was not returned'
+        } finally {
+            Remove-Item Function:\Get-AppxVolume -ErrorAction SilentlyContinue
+            Remove-Item Function:\Add-AppxVolume -ErrorAction SilentlyContinue
+            if ($null -ne $existingGet) { Set-Item Function:\Get-AppxVolume -Value $existingGet.ScriptBlock }
+            if ($null -ne $existingAdd) { Set-Item Function:\Add-AppxVolume -Value $existingAdd.ScriptBlock }
+        }
+    }
+
     Invoke-TestCase 'Git manifest carries a location preference' {
         $items = @(Get-BootstrapManifestItems (Join-Path $script:RepoRoot 'windows-bootstrap\packages') @('base.json'))
         $git = @($items | Where-Object { $_.name -eq 'Git' })[0]
@@ -644,6 +705,7 @@ try {
         Assert-Test ([string]$dia.publisher -match '^CN=') 'Dia Browser pinned publisher is not a CN'
         Assert-Test (@($dia.silentInstallArgs).Count -eq 0) 'AppInstaller item must not declare installer arguments'
         Assert-Equal ([string]$dia.verification.type) 'appx-package' 'Dia Browser package verification metadata missing'
+        Assert-Equal ([string]$dia.installVolume) 'D:\WindowsApps' 'Dia Browser must target the D: Appx volume'
         Assert-Test (-not (Test-BootstrapElevationRequired $true 'Run' $false)) 'elevated Run must not relaunch'
     }
 
@@ -701,7 +763,7 @@ try {
         $core = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'windows-bootstrap\lib\Bootstrap.Core.ps1'))
         # Rejection must happen before any Add-AppxPackage call.
         $rejectIndex = $core.IndexOf('AppInstaller feed rejected')
-        $addIndex = $core.IndexOf('Add-AppxPackage -Path $package.path')
+        $addIndex = $core.IndexOf('Add-AppxPackage @addArguments')
         Assert-Test ($rejectIndex -ge 0 -and $addIndex -gt $rejectIndex) 'feed rejection must precede installation'
         $signatureIndex = $core.IndexOf('AppInstaller package rejected')
         Assert-Test ($signatureIndex -gt 0 -and $addIndex -gt $signatureIndex) 'signature failure must precede installation'
@@ -713,8 +775,9 @@ try {
         $end = $core.IndexOf('function Get-BootstrapPortableHandoffArchivePath')
         $body = $core.Substring($start, $end - $start)
         $dependencyBlock = $body.Substring($body.IndexOf('$dependencyPaths = @()'))
-        $dependencyBlock = $dependencyBlock.Substring(0, $dependencyBlock.IndexOf('Add-AppxPackage -Path $package.path'))
+        $dependencyBlock = $dependencyBlock.Substring(0, $dependencyBlock.IndexOf('Add-AppxPackage @addArguments'))
         Assert-Test ($dependencyBlock -notmatch 'Assert-BootstrapMsixSignature') 'dependency must not be pinned to the app publisher'
+        Assert-Test ($body -match "\`$addArguments\['Volume'\] = \`$volume") 'AppInstaller main install must pass the resolved package volume'
     }
 
     Invoke-TestCase 'AppInstaller dry run performs no download' {
@@ -1051,7 +1114,9 @@ try {
         Assert-Equal (ConvertTo-BootstrapProcessArgument '/S') '/S' 'silent switch must stay unquoted'
         Assert-Equal (ConvertTo-BootstrapProcessArgument 'Git.Git') 'Git.Git' 'plain argument must stay unquoted'
         Assert-Equal (ConvertTo-BootstrapProcessArgument 'C:\Program Files\App') '"C:\Program Files\App"' 'argument with spaces must be quoted'
+        Assert-Equal (ConvertTo-BootstrapProcessArgument '/D=D:\Program Files\dwall') '/D=D:\Program Files\dwall' 'NSIS /D path must stay unquoted'
         Assert-Equal (ConvertTo-BootstrapProcessArgument '') '""' 'empty argument must be quoted'
+        Assert-Equal (Get-BootstrapProcessArgumentLine @('/S', '/D=D:\Program Files\dwall')) '/S /D=D:\Program Files\dwall' 'NSIS argument line was quoted'
     }
 
     Invoke-TestCase 'Windows 11 detection accepts registry Windows 10 label by build' {

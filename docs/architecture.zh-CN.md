@@ -130,7 +130,7 @@ flowchart LR
 仓库配置仅限于保留组件消费的文件或 macOS 原生路径。
 
 - Git 与 tmux 使用原生 XDG 路径：`~/.config/git/config`、`~/.config/tmux/tmux.conf`。旧 `~/.gitconfig` 和 `~/.tmux.conf` loader 仅在内容完全匹配旧安装器模板时移除；未知文件会保留并发出警告。
-- 忽略的本地状态（`.gitignore`）：密钥与本地覆盖（`.env`、`git/config.local`、`zsh/env.local.zsh`）、应用/编辑器配置（`opencode/`、`codex/`、`claude/`、`pi/`、`cursor/`、`vscode/`、`fish/` 等）、运行时/缓存/日志（`.zcompdump*`、`*.log`、`*.tmp`、Raycast extensions、`.serena/`、`.backup/`）。
+- 忽略的本地状态（`.gitignore`）：密钥与本地覆盖（`.env`、`git/config.local`、`zsh/env.local.zsh`）、应用/编辑器配置（`opencode/`、`codex/`、`claude/`、`pi/`、`omp/`、`cursor/`、`vscode/`、`fish/` 等）、运行时/缓存/日志（`.zcompdump*`、`*.log`、`*.tmp`、Raycast extensions、`.serena/`、`.backup/`）。
 - 安装器不声明、不配置、不回滚被忽略的本地状态。
 
 ## 运行输出与诊断
@@ -160,7 +160,7 @@ flowchart TD
 - 组件结果是显式的：`completed`、`failed`、`failed_uncleaned`、`recovery_required`、`manual_required`。退出码 `1` 表示存在 failed 或 recovery_required；纯人工项运行退出 `0`。
 - Cleanup 只删除或恢复本次运行拥有且指纹匹配的路径；绝不删除未知软件、AppData 或注册表项。
 - 每个组件打印 `[i/N] 名称 - 状态 (耗时)` 并更新 `Write-Progress` 进度条；长任务子进程输出实时写入 `logs/bootstrap.log`，报告记录 `logPath`。`-Quiet` 只保留日志，`-NoProgress` 保留文本行但不要进度条。
-- 检测到可用的固定 `D:` 盘时，带 `installLocation` 的 WinGet 项会尝试装到该位置（`--location`），报告记录预期与实际位置；系统盘仍是回退。
+- 检测到可用的固定 `D:` 盘时，带 `installLocation` 的 WinGet 项通过 `--location` 定向到该位置，带 `locationSupport: nsis` 的 NSIS 直链项追加 `/D=<path>`，带 `installVolume` 的 AppInstaller 项使用 `Drive:\WindowsApps` 包卷；报告记录预期与实际位置，系统盘和默认包卷仍是回退。
 - 可选项可按需选择（`-OptionalItem`、`-SelectAllOptional`、`-NoOptionalSelection`、`-InteractiveOptional`），并通过独立的 `-UninstallOptional` 操作移除；选择结果计入 package-plan 哈希。
 - `powershell-profile` 组件还会修复 CurrentUser 执行策略，并合并 Windows Terminal 外观与默认 profile；`-DisableSmartAppControl` 是显式开关，且会记录原值。完整契约见 [Windows bootstrap 软件清单](windows-bootstrap-packages.zh-CN.md)。
 - 该生命周期的执行记录见 [验收证据](handoff-windows-rime-native-acceptance-evidence.md)。

@@ -17,7 +17,7 @@ macOS 引导配置仓库，应放置在 `~/.config`。`install.sh` 管理 Homebr
 ./install.sh --skip tmux,yazi
 
 # 仅安装 AI 编码代理
-./install.sh --only opencode,codex,claude-code,pi
+./install.sh --only opencode,codex,claude-code,pi,oh-my-pi
 
 # 自动化安全模式：绝不询问或更改登录 Shell
 ./install.sh --no-shell-switch
@@ -67,14 +67,14 @@ Windows Git Bash/MSYS2/Cygwin 下，[`bootstrap.sh`](bootstrap.sh) 转发到完�
 [`linux/install.sh`](linux/) 管理 Ubuntu LTS/Debian 服务器与 WSL2 Ubuntu LTS。仅面向服务器：不包含桌面环境、GUI 应用、输入法或字体。
 
 ```bash
-./linux/install.sh                      # 基础 Shell 环境 + cc-switch CLI + AI 编码 CLI
-./linux/install.sh --only git,zsh,zim,tmux,fzf,starship,cc-switch-cli,codex,claude-code,opencode,pi,oh-my-pi
+./linux/install.sh                      # 基础 Shell 环境 + 开发 CLI + cc-switch CLI + AI 编码 CLI
+./linux/install.sh --only git,zsh,zim,tmux,fzf,starship,cc-switch-cli,gh,yazi,vim,lazygit,codex,claude-code,opencode,pi,oh-my-pi
 ./linux/install.sh --list
 ./linux/install.sh --no-shell-switch
 ./linux/install.sh --rollback latest
 ```
 
-apt 不提供的第三方二进制（fzf、starship、cc-switch-cli、codex、claude-code、opencode、pi、oh-my-pi）按版本 + SHA-256 固定并安装到 `~/.local/bin`；Pi 的应用目录位于 `~/.local/share/pi`。组件、固定校验和、登录 Shell 行为与 WSL 说明见 [Linux 与 WSL 指南](docs/linux.zh-CN.md)。
+apt 不提供的第三方二进制（fzf、starship、cc-switch-cli、gh、yazi、lazygit、codex、claude-code、opencode、pi、oh-my-pi）按版本 + SHA-256 固定并安装到 `~/.local/bin`；Pi 的应用目录位于 `~/.local/share/pi`。组件、固定校验和、登录 Shell 行为与 WSL 说明见 [Linux 与 WSL 指南](docs/linux.zh-CN.md)。
 
 ## 组件
 
@@ -82,7 +82,7 @@ apt 不提供的第三方二进制（fzf、starship、cc-switch-cli、codex、cl
 | --- | --- |
 | Shell | `git`、`zsh`、`zim`、`fzf`、`starship`、`tmux` |
 | 开发 CLI | `lazygit`、`vim`、`yazi`、`mole`、`gh` |
-| AI 编码代理 | `opencode`、`codex`、`claude-code`、`pi` |
+| AI 编码代理 | `opencode`、`codex`、`claude-code`、`pi`、`oh-my-pi` |
 | 应用 | `ccswitch` |
 
 逐组件参考（formula、tap、cask、apply/verify 行为）：[docs/components.zh-CN.md](docs/components.zh-CN.md)。

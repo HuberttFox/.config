@@ -2,7 +2,7 @@
 
 [English](components.md) | **简体中文**
 
-全部 16 个安装器组件的逐组件参考。每个组件脚本实现 `formulae`、`taps`、`casks`、`apply`、`verify` 的子集。组件模型见 [架构](architecture.zh-CN.md)。
+全部 17 个安装器组件的逐组件参考。每个组件脚本实现 `formulae`、`taps`、`casks`、`apply`、`verify` 的子集。组件模型见 [架构](architecture.zh-CN.md)。
 
 ## 汇总
 
@@ -24,6 +24,7 @@
 | `codex` | — | cask `codex` | 空操作 | `codex` 可用 |
 | `claude-code` | — | cask `claude-code` | 空操作 | `claude` 可用 |
 | `pi` | `pi-coding-agent` | — | 空操作 | `pi` 可用 |
+| `oh-my-pi` | `omp` | tap `can1357/tap` | 空操作 | `omp` 可用 |
 
 ## 配置归属
 
@@ -41,12 +42,12 @@
 仅软件包组件——无仓库管理配置：
 
 - `lazygit`、`vim`、`yazi`、`mole`、`gh`：仅安装 formula 并验证可用性。认证、账户、扩展、偏好与状态仍由用户管理。
-- `opencode`、`codex`、`claude-code`、`pi`：AI 编码代理 CLI，仅安装软件包并验证可用性。`opencode` 组件使用 `anomalyco/tap` 获取最新发布。认证、账户、偏好与运行时状态仍由用户管理；其配置目录（`opencode/`、`codex/`、`claude/`、`pi/`）已 gitignore。
+- `opencode`、`codex`、`claude-code`、`pi`、`oh-my-pi`：AI 编码代理 CLI，仅安装软件包并验证可用性。`opencode` 组件使用 `anomalyco/tap` 获取最新发布；`oh-my-pi` 使用 `can1357/tap` 并安装 `omp` 命令。认证、账户、偏好与运行时状态仍由用户管理；其配置目录（`opencode/`、`codex/`、`claude/`、`pi/`、`omp/`）已 gitignore。
 - `ccswitch`：仅 tap + cask + 可用性验证。不管理 CCSwitch 偏好、账户、Provider 或应用状态。
 
 ## Windows bootstrap 组件
 
-`windows-bootstrap/` 由 manifest 驱动，与上方 16 个 macOS 组件相互独立。软件包分组位于 `windows-bootstrap/packages/`：
+`windows-bootstrap/` 由 manifest 驱动，与上方 17 个 macOS 组件相互独立。软件包分组位于 `windows-bootstrap/packages/`：
 
 | 分组 | 文件 | 内容 |
 | --- | --- | --- |

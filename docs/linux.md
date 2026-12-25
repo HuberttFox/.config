@@ -10,11 +10,11 @@
 # Root dispatcher: detects Linux/WSL and runs this installer (same arguments)
 ./bootstrap.sh
 
-# Install all components (server shell environment, cc-switch CLI, AI coding CLIs)
+# Install all components (server shell environment, dev CLIs, cc-switch CLI, AI coding CLIs)
 ./linux/install.sh
 
 # Selected components
-./linux/install.sh --only git,zsh,zim,tmux,fzf,starship,cc-switch-cli,codex,claude-code,opencode,pi,oh-my-pi
+./linux/install.sh --only git,zsh,zim,tmux,fzf,starship,cc-switch-cli,gh,yazi,vim,lazygit,codex,claude-code,opencode,pi,oh-my-pi
 
 # List components
 ./linux/install.sh --list
@@ -39,6 +39,10 @@ Run as a regular user (not root); apt packages are installed with `sudo apt-get`
 | `fzf` | — | pinned `v0.76.0` binary → `~/.local/bin/fzf` | `fzf --version`, `fzf --zsh` |
 | `starship` | — | pinned `v1.28.1` musl binary → `~/.local/bin/starship` | `starship --version` |
 | `cc-switch-cli` | — | pinned `v5.13.0` musl binary → `~/.local/bin/cc-switch` | `cc-switch --version` |
+| `gh` | — | pinned `v2.108.0` binary → `~/.local/bin/gh` | `gh --version` |
+| `yazi` | — | pinned `v26.9.1` Debian package extracted with `dpkg-deb` → `~/.local/bin/yazi` and `~/.local/bin/ya` | `yazi --version`, `ya --version` |
+| `vim` | `vim` | apt package | `vim` in PATH |
+| `lazygit` | — | pinned `v0.68.0` binary → `~/.local/bin/lazygit` | `lazygit --version` |
 | `codex` | — | pinned `v0.180.0` musl binary → `~/.local/bin/codex` | `codex --version` |
 | `claude-code` | — | pinned `v2.1.358` binary → `~/.local/bin/claude` | `claude --version` |
 | `opencode` | — | pinned `v2.6.7` binary → `~/.local/bin/opencode` | `opencode --version` |
@@ -49,15 +53,20 @@ Ubuntu 24.04 ships fzf 0.44, which predates `fzf --zsh` (requires >= 0.48); the 
 
 The AI coding CLIs are pinned GitHub releases. Authentication, provider configuration, and runtime state stay user-managed; the installer writes no agent config or credentials.
 
+`yazi` is published as a Debian package asset; the installer extracts it with `dpkg-deb` (shipped with apt) and installs both `yazi` and its `ya` companion CLI under `~/.local/bin`.
+
 ## Pinned downloads
 
-Every download is verified against an embedded SHA-256 before it is installed; both x86_64 and aarch64 assets are pinned. Binary tarballs are extracted to their recorded executable name and installed under `~/.local/bin`; the Pi tarball is unpacked as its full `pi/` app directory under `~/.local/share/pi` with a launcher symlink.
+Every download is verified against an embedded SHA-256 before it is installed; both x86_64 and aarch64 assets are pinned. Binary tarballs and yazi's Debian package are extracted and installed under `~/.local/bin`; the Pi tarball is unpacked as its full `pi/` app directory under `~/.local/share/pi` with a launcher symlink.
 
 | Component | Release | Assets | SHA-256 |
 | --- | --- | --- | --- |
 | `fzf` | `v0.76.0` (`junegunn/fzf`) | `fzf-0.76.0-linux_amd64.tar.gz` / `-linux_arm64.tar.gz` | `7eb7b8db41cd3d996979cc816e79221613aa841ab895943b4156fca44177d4a5` / `1c392676742a34bbadbfd8d8b5223836016a6da9afdc35e6785e32d57d5e85b4` |
 | `starship` | `v1.28.1` (`starship/starship`) | `starship-x86_64-unknown-linux-musl.tar.gz` / `starship-aarch64-unknown-linux-musl.tar.gz` | `e37c84a07c3ed34da273934c2474380ddac1f1c67a6593051e8a938b04e3e168` / `d75976c3c9dc52da148657e7615ac04f7aa93ae0c87e5c67cd938e252812bdb4` |
 | `cc-switch-cli` | `v5.13.0` (`SaladDay/cc-switch-cli`) | `cc-switch-cli-linux-x64-musl.tar.gz` / `-arm64-musl.tar.gz` | `ab7445fd71fff0f61a52356e87f198d5f1aaab6da6dd28eaf9cc7f68118bcf71` / `56ba6479c66078685d1cb23ac10c71fe44141c02cf84083fb0d0bd1ab5079e35` |
+| `gh` | `v2.108.0` (`cli/cli`) | `gh_2.108.0_linux_amd64.tar.gz` / `gh_2.108.0_linux_arm64.tar.gz` | `09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e` / `46bb1b078dc84ce817b6a14dc1eeb3e1d7c7e6c16f61a84b73ed8a2f4466df02` |
+| `yazi` | `v26.9.1` (`sxyazi/yazi`) | `yazi-x86_64-unknown-linux-gnu.deb` / `yazi-aarch64-unknown-linux-gnu.deb` | `331d6247c0a0fd549f14cd599a928a529b8b22eded1bb1f61a518376c7621b45` / `0384a3b7c28ad6aa05ac1bb434dd4e7594051b6be4a1b07d43ca19a86826a315` |
+| `lazygit` | `v0.68.0` (`jesseduffield/lazygit`) | `lazygit_0.68.0_linux_x86_64.tar.gz` / `lazygit_0.68.0_linux_arm64.tar.gz` | `a6d8b2b1e193f5a51cd69d7f33009d38842e57740a38099deb0a2865cd7c58a4` / `13b33efd07da18bb72728c794aafbcd5a5f6dd21ad427a235e4edf161660ccce` |
 | `codex` | `rust-v0.180.0` (`openai/codex`) | `codex-x86_64-unknown-linux-musl.tar.gz` / `codex-aarch64-unknown-linux-musl.tar.gz` | `5e71d014a798f154f0bf569f7b3b580b6506ddc3981fadbe8c7947c9bb8ea008` / `4ed8e88d543f90fb5d695303f739f3ec50a515cf1d8cf04f6c24e3d5c9b7409c` |
 | `claude-code` | `v2.1.358` (`anthropics/claude-code`) | `claude-linux-x64.tar.gz` / `claude-linux-arm64.tar.gz` | `cbf003942505c24e9974011e5b06e8228db7fda790ec46d0853a9ddddd59a476` / `8c9d329420ad10ea5086dabec1edccaa18233c9fdcc76b61c575c499fcc23f97` |
 | `opencode` | `v2.6.7` (`anomalyco/opencode`) | `opencode-linux-x64.tar.gz` / `opencode-linux-arm64.tar.gz` | `528ca8f31e1260ac12e3a1898227637fec5254fd0286f0b56dbe740b8ba87217` / `0dfa90d9c80b232d017b6d14432306e47ed491eb9e99efdf2a8c2b4e261ee184` |
@@ -91,7 +100,7 @@ WSL2 Ubuntu is treated as a Linux server. The installer detects WSL but currentl
 
 ## Validation
 
-`./tests/linux.sh` runs in a temporary HOME with stubbed `apt-get`, `sudo`, `chsh`, `getent`, `zsh`, `git`, `curl`, `wget`, and `tmux`. It never invokes apt, sudo, network access, or `chsh` for real. Coverage: component selection, non-Linux and unsupported-distribution rejection, apt invocation, managed loader writes, rollback, zim/tmux bootstrap, pinned binary downloads (including archive renaming, app-directory installation, raw binary installation, and checksum-mismatch failures), and login-shell switching.
+`./tests/linux.sh` runs in a temporary HOME with stubbed `apt-get`, `sudo`, `chsh`, `getent`, `zsh`, `git`, `curl`, `wget`, and `tmux`. It never invokes apt, sudo, network access, or `chsh` for real. Coverage: component selection, non-Linux and unsupported-distribution rejection, apt invocation, managed loader writes, rollback, zim/tmux bootstrap, pinned binary downloads (including archive renaming, app-directory installation, raw binary installation, Debian package extraction, and checksum-mismatch failures), and login-shell switching.
 
 The sandbox suite does not certify real-host installation; validate those on the target host separately.
 
@@ -109,4 +118,4 @@ A disposable instance was created from the official image (`wsl --install -d Ubu
 
 The disposable distribution was unregistered (`wsl --unregister Ubuntu-24.04`) after the test. This certifies only the tested WSL2 path; bare-metal Ubuntu/Debian hosts remain unverified.
 
-The AI CLI components (`codex`, `claude-code`, `opencode`, `pi`, `oh-my-pi`) were added after this acceptance run. They are covered by the sandbox suite only; no live WSL2 or bare-metal acceptance has been recorded for them yet.
+The AI CLI components (`codex`, `claude-code`, `opencode`, `pi`, `oh-my-pi`) and the later `gh`, `yazi`, `vim`, and `lazygit` components were added after this acceptance run. They are covered by the sandbox suite only; no live WSL2 or bare-metal acceptance has been recorded for them yet.

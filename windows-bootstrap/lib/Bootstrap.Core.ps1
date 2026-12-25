@@ -1272,6 +1272,23 @@ function Get-BootstrapItemInstallLocation($Item, $Context) {
     return ($template -replace '^[A-Za-z]:', $systemDrive)
 }
 
+function Get-BootstrapDownloadInstallArguments($Item, $Context) {
+    $arguments = @()
+    foreach ($argument in @($Item.silentInstallArgs)) {
+        if (-not [string]::IsNullOrWhiteSpace([string]$argument)) { $arguments += [string]$argument }
+    }
+    $requestedLocation = Get-BootstrapItemInstallLocation $Item $Context
+    if (-not [string]::IsNullOrWhiteSpace($requestedLocation)) {
+        if ([string](Get-BootstrapObjectProperty $Item 'installerType') -ne 'nsis') {
+            throw "Download install location requires an NSIS installer: $($Item.name)"
+        }
+        # NSIS requires /D= to be the final unquoted argument; the argument
+        # converter keeps it raw even when the Program Files path has spaces.
+        $arguments += "/D=$requestedLocation"
+    }
+    return [pscustomobject]@{ Arguments = [string[]]$arguments; RequestedLocation = $requestedLocation }
+}
+
 function Get-BootstrapInstalledLocation($Item, [string]$RequestedLocation) {
     $probe = [string](Get-BootstrapObjectProperty $Item 'locationProbe')
     if ([string]::IsNullOrWhiteSpace($probe)) { return '' }
@@ -1374,10 +1391,17 @@ function ConvertTo-BootstrapProcessArgument([string]$Argument) {
     if ($null -eq $Argument -or $Argument.Length -eq 0) { return '""' }
     # Quote only when required: NSIS and other installers do not recognize
     # switches such as "/S" when they arrive wrapped in literal quotes.
+    # NSIS also requires /D=<path> to be the final argument with no quotes,
+    # even when the path contains spaces.
+    if ($Argument -match '^(?i)/D=') { return $Argument }
     if ($Argument -notmatch '[\s"]') { return $Argument }
     $escaped = [regex]::Replace([string]$Argument, '(\\*)"', '$1$1\\"')
     $escaped = [regex]::Replace($escaped, '(\\+)$', '$1$1')
     return '"' + $escaped + '"'
+}
+
+function Get-BootstrapProcessArgumentLine([string[]]$Arguments) {
+    return (@($Arguments) | ForEach-Object { ConvertTo-BootstrapProcessArgument ([string]$_) }) -join ' '
 }
 
 function Stop-BootstrapProcessTree($Process) {
@@ -1413,7 +1437,7 @@ function Invoke-BootstrapExternalStreaming([string]$FilePath, [string[]]$Argumen
     # installers (winget, Weasy/Dwall setup) leave a live trail in the log.
     $stdoutFile = [IO.Path]::GetTempFileName()
     $stderrFile = [IO.Path]::GetTempFileName()
-    $argumentText = (@($Arguments) | ForEach-Object { ConvertTo-BootstrapProcessArgument ([string]$_) }) -join ' '
+    $argumentText = Get-BootstrapProcessArgumentLine $Arguments
     $process = $null
     try {
         $process = Start-Process -FilePath $FilePath -ArgumentList $argumentText -PassThru -NoNewWindow -RedirectStandardOutput $stdoutFile -RedirectStandardError $stderrFile -ErrorAction Stop
@@ -1467,10 +1491,11 @@ function Invoke-BootstrapExternal([string]$FilePath, [string[]]$Arguments, [int]
         $startInfo.RedirectStandardOutput = $true
         $startInfo.RedirectStandardError = $true
         $argumentList = $startInfo.PSObject.Properties['ArgumentList']
-        if ($null -ne $argumentList) {
+        $rawNsisLocation = @($Arguments | Where-Object { [string]$_ -match '^(?i)/D=' }).Count -gt 0
+        if ($null -ne $argumentList -and -not $rawNsisLocation) {
             foreach ($argument in @($Arguments)) { [void]$startInfo.ArgumentList.Add([string]$argument) }
         } else {
-            $startInfo.Arguments = (@($Arguments) | ForEach-Object { ConvertTo-BootstrapProcessArgument ([string]$_) }) -join ' '
+            $startInfo.Arguments = Get-BootstrapProcessArgumentLine $Arguments
         }
         if ([IO.Path]::GetFileName($FilePath) -ieq 'wsl.exe') {
             $startInfo.StandardOutputEncoding = [Text.Encoding]::Unicode
@@ -2272,6 +2297,16 @@ function Get-BootstrapManifestItems([string]$ManifestDirectory, [string[]]$Files
             }
             $locationSupport = [string](Get-BootstrapObjectProperty $item 'locationSupport')
             if (-not [string]::IsNullOrWhiteSpace($locationSupport) -and $locationSupport -notin @('inno', 'msi', 'nsis', 'exe', 'portable', 'none')) { throw "Unsupported install location type for $($item.name): $locationSupport" }
+            $installVolume = [string](Get-BootstrapObjectProperty $item 'installVolume')
+            if (-not [string]::IsNullOrWhiteSpace($installVolume)) {
+                if ([string]$item.mode -ne 'appinstaller') { throw "installVolume is only supported for AppInstaller items: $($item.name)" }
+                if ($installVolume -notmatch '^[A-Za-z]:\\WindowsApps$') { throw "AppInstaller installVolume must use a Drive:\WindowsApps path: $($item.name)" }
+            }
+            if ([string]$item.mode -eq 'download' -and -not [string]::IsNullOrWhiteSpace([string](Get-BootstrapObjectProperty $item 'installLocation'))) {
+                if ([string](Get-BootstrapObjectProperty $item 'installerType') -ne 'nsis' -or $locationSupport -ne 'nsis' -or [string]::IsNullOrWhiteSpace([string](Get-BootstrapObjectProperty $item 'locationProbe'))) {
+                    throw "Download installLocation requires an NSIS installer, locationSupport 'nsis', and locationProbe: $($item.name)"
+                }
+            }
             if ($item.mode -eq 'download') {
                 $downloadUrl = [string](Get-BootstrapObjectProperty $item 'url')
                 if ([string]::IsNullOrWhiteSpace($downloadUrl) -or $downloadUrl -notmatch '(?i)^https://') { throw "Download item has no HTTPS url: $($item.name)" }
@@ -3342,11 +3377,8 @@ function Install-BootstrapDownloadApp($Context, $Item) {
     } elseif ((Get-BootstrapFileSha256 $file) -ne $expected) {
         return [pscustomobject]@{ status = 'failed_uncleaned'; message = "Cached installer SHA-256 mismatch: $file"; details = @{ url = $uri.AbsoluteUri; expected = $expected } }
     }
-    $arguments = @()
-    foreach ($argument in @($Item.silentInstallArgs)) {
-        if (-not [string]::IsNullOrWhiteSpace([string]$argument)) { $arguments += [string]$argument }
-    }
-    $result = Invoke-BootstrapExternal $file $arguments -TimeoutSeconds 900 -LogPath $Context.LogPath
+    $installArguments = Get-BootstrapDownloadInstallArguments $Item $Context
+    $result = Invoke-BootstrapExternal $file $installArguments.Arguments -TimeoutSeconds 900 -LogPath $Context.LogPath
     # Tauri/NSIS registration can land slightly after the installer process
     # exits; poll instead of relying on a single fixed sleep.
     $entry = $null
@@ -3366,6 +3398,11 @@ function Install-BootstrapDownloadApp($Context, $Item) {
     if ($null -ne $entry) {
         $details.version = $entry.DisplayVersion
         $details.installLocation = $entry.InstallLocation
+        if (-not [string]::IsNullOrWhiteSpace($installArguments.RequestedLocation)) {
+            $details.attemptedLocation = $installArguments.RequestedLocation
+            $actualLocation = Get-BootstrapInstalledLocation $Item $installArguments.RequestedLocation
+            if (-not [string]::IsNullOrWhiteSpace($actualLocation)) { $details.actualLocation = $actualLocation }
+        }
         $Context.State.installedDownloads = @($Context.State.installedDownloads) + [pscustomobject]@{ name = $Item.name; displayName = $displayName; at = [DateTime]::UtcNow.ToString('o') }
         Save-BootstrapContext $Context
         return [pscustomobject]@{ status = 'completed'; message = "Installed and verified: $($entry.DisplayVersion)"; details = [pscustomobject]$details }
@@ -3480,7 +3517,28 @@ function Get-BootstrapInstalledAppxPackage([string]$Name) {
     if (-not (Get-Command Get-AppxPackage -ErrorAction SilentlyContinue)) { return $null }
     $package = Get-AppxPackage -Name $Name -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($null -eq $package) { return $null }
-    return [pscustomobject]@{ Name = [string]$package.Name; Version = [string]$package.Version; Publisher = [string]$package.Publisher }
+    return [pscustomobject]@{
+        Name = [string]$package.Name
+        Version = [string]$package.Version
+        Publisher = [string]$package.Publisher
+        InstallLocation = [string](Get-BootstrapObjectProperty $package 'InstallLocation')
+    }
+}
+
+function Get-BootstrapAppxVolumePath($Item, $Context) {
+    $template = [string](Get-BootstrapObjectProperty $Item 'installVolume')
+    if ([string]::IsNullOrWhiteSpace($template)) { return '' }
+    $policy = Get-BootstrapObjectProperty $Context 'InstallPolicy'
+    if ($null -eq $policy -or -not [bool](Get-BootstrapObjectProperty $policy 'preferSecondaryDrive')) { return '' }
+    return $template
+}
+
+function Resolve-BootstrapAppxVolume([string]$StorePath) {
+    $existing = @(Get-AppxVolume -ErrorAction Stop | Where-Object {
+        [string](Get-BootstrapObjectProperty $_ 'PackageStorePath') -ieq $StorePath
+    } | Select-Object -First 1)
+    if ($existing.Count -gt 0) { return $existing[0] }
+    return (Add-AppxVolume -Path $StorePath -ErrorAction Stop)
 }
 
 function Install-BootstrapAppInstallerApp($Context, $Item) {
@@ -3491,8 +3549,9 @@ function Install-BootstrapAppInstallerApp($Context, $Item) {
     $expectedPublisher = [string](Get-BootstrapObjectProperty $Item 'publisher')
     $existing = Get-BootstrapInstalledAppxPackage $packageName
     if ($null -ne $existing) {
-        # Same semantics as the WinGet provider: never upgrade behind the user.
-        return [pscustomobject]@{ status = 'completed'; message = 'Already installed'; details = @{ packageName = $packageName; version = $existing.Version; before = $true; installed = $false } }
+        # Same semantics as the WinGet provider: never upgrade or move an
+        # existing package behind the user.
+        return [pscustomobject]@{ status = 'completed'; message = 'Already installed'; details = @{ packageName = $packageName; version = $existing.Version; before = $true; installed = $false; installLocation = [string](Get-BootstrapObjectProperty $existing 'InstallLocation') } }
     }
     if ($Context.DryRun) {
         return [pscustomobject]@{ status = 'skipped'; message = 'Dry run: AppInstaller package not downloaded'; details = @{ packageName = $packageName; dryRun = $true } }
@@ -3524,6 +3583,16 @@ function Install-BootstrapAppInstallerApp($Context, $Item) {
     } catch {
         return [pscustomobject]@{ status = 'failed_uncleaned'; message = "AppInstaller package rejected: $($_.Exception.Message)"; details = [pscustomobject]$details }
     }
+    $volume = $null
+    $volumePath = Get-BootstrapAppxVolumePath $Item $Context
+    if (-not [string]::IsNullOrWhiteSpace($volumePath)) {
+        $details.attemptedLocation = $volumePath
+        try {
+            $volume = Resolve-BootstrapAppxVolume $volumePath
+        } catch {
+            return [pscustomobject]@{ status = 'failed_uncleaned'; message = "AppInstaller volume could not be prepared ($volumePath): $($_.Exception.Message)"; details = [pscustomobject]$details }
+        }
+    }
     # Dependencies are framework packages signed by their own publisher
     # (Microsoft.VCLibs by Microsoft, for example), so they are validated by
     # signature validity only - never against the app's pinned publisher.
@@ -3543,15 +3612,18 @@ function Install-BootstrapAppInstallerApp($Context, $Item) {
             return [pscustomobject]@{ status = 'failed_uncleaned'; message = "AppInstaller dependency failed ($($dependency.name)): $($_.Exception.Message)"; details = [pscustomobject]$details }
         }
     }
+    $addArguments = @{
+        Path = $package.path
+        ForceApplicationShutdown = $true
+        ErrorAction = 'Stop'
+    }
+    if ($dependencyPaths.Count -gt 0) { $addArguments['DependencyPath'] = $dependencyPaths }
+    if ($null -ne $volume) { $addArguments['Volume'] = $volume }
     try {
         # ForceApplicationShutdown lets the deployment close the apps that hold
         # the shared framework; without it MSIX fails with 0x80073D02 and lists
         # those apps. It only closes the blocking apps, not the whole session.
-        if ($dependencyPaths.Count -gt 0) {
-            Add-AppxPackage -Path $package.path -DependencyPath $dependencyPaths -ForceApplicationShutdown -ErrorAction Stop
-        } else {
-            Add-AppxPackage -Path $package.path -ForceApplicationShutdown -ErrorAction Stop
-        }
+        Add-AppxPackage @addArguments
     } catch {
         $reason = $_.Exception.Message
         if ($reason -match '0x80073D02') {
@@ -3569,6 +3641,9 @@ function Install-BootstrapAppInstallerApp($Context, $Item) {
     }
     $details.installedVersion = $installed.Version
     $details.installedAt = [DateTime]::UtcNow.ToString('o')
+    if (-not [string]::IsNullOrWhiteSpace([string]$installed.InstallLocation)) {
+        $details.actualLocation = [string]$installed.InstallLocation
+    }
     $Context.State.installedDownloads = @($Context.State.installedDownloads) + [pscustomobject]@{ name = [string]$Item.name; packageName = $packageName; version = $installed.Version; sha256 = $package.sha256; at = $details.installedAt }
     Save-BootstrapContext $Context
     return [pscustomobject]@{ status = 'completed'; message = "Installed and verified: $($installed.Version)"; details = [pscustomobject]$details }

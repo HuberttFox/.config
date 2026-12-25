@@ -17,7 +17,7 @@ macOS bootstrap repository intended to live at `~/.config`. `install.sh` manages
 ./install.sh --skip tmux,yazi
 
 # AI coding agents only
-./install.sh --only opencode,codex,claude-code,pi
+./install.sh --only opencode,codex,claude-code,pi,oh-my-pi
 
 # Automation-safe: never prompt or change login shell
 ./install.sh --no-shell-switch
@@ -67,14 +67,14 @@ See the [Windows bootstrap guide](windows-bootstrap/README.md), the [built-in pa
 [`linux/install.sh`](linux/) manages Ubuntu LTS/Debian servers and WSL2 Ubuntu LTS. It is server-only: no desktop environments, GUI apps, input methods, or fonts.
 
 ```bash
-./linux/install.sh                      # base shell environment + cc-switch CLI + AI coding CLIs
-./linux/install.sh --only git,zsh,zim,tmux,fzf,starship,cc-switch-cli,codex,claude-code,opencode,pi,oh-my-pi
+./linux/install.sh                      # base shell environment + dev CLIs + cc-switch CLI + AI coding CLIs
+./linux/install.sh --only git,zsh,zim,tmux,fzf,starship,cc-switch-cli,gh,yazi,vim,lazygit,codex,claude-code,opencode,pi,oh-my-pi
 ./linux/install.sh --list
 ./linux/install.sh --no-shell-switch
 ./linux/install.sh --rollback latest
 ```
 
-Third-party binaries that apt does not ship (fzf, starship, cc-switch-cli, codex, claude-code, opencode, pi, oh-my-pi) are pinned by version and SHA-256 and installed to `~/.local/bin`; Pi keeps its app directory under `~/.local/share/pi`. See the [Linux and WSL guide](docs/linux.md) for components, pinned hashes, login-shell behavior, and WSL notes.
+Third-party binaries that apt does not ship (fzf, starship, cc-switch-cli, gh, yazi, lazygit, codex, claude-code, opencode, pi, oh-my-pi) are pinned by version and SHA-256 and installed to `~/.local/bin`; Pi keeps its app directory under `~/.local/share/pi`. See the [Linux and WSL guide](docs/linux.md) for components, pinned hashes, login-shell behavior, and WSL notes.
 
 ## Components
 
@@ -82,7 +82,7 @@ Third-party binaries that apt does not ship (fzf, starship, cc-switch-cli, codex
 | --- | --- |
 | Shell | `git`, `zsh`, `zim`, `fzf`, `starship`, `tmux` |
 | Development CLI | `lazygit`, `vim`, `yazi`, `mole`, `gh` |
-| AI coding agents | `opencode`, `codex`, `claude-code`, `pi` |
+| AI coding agents | `opencode`, `codex`, `claude-code`, `pi`, `oh-my-pi` |
 | Application | `ccswitch` |
 
 Full per-component reference (formulae, taps, casks, apply/verify behavior): [docs/components.md](docs/components.md).

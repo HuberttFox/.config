@@ -30,7 +30,7 @@ make_fixture() {
   local binary="$2"
   local version_line="$3"
   local stage="$TMP_ROOT/fixture-$name"
-  mkdir -p "$stage"
+  mkdir -p "$(dirname "$stage/$binary")"
   cat > "$stage/$binary" <<EOF
 #!/usr/bin/env bash
 printf '%s\n' "$version_line"
@@ -76,6 +76,31 @@ EOF
   linux_sha256_file "$STUB_STATE/fixtures/pi.tar.gz"
 }
 
+make_deb_fixture() {
+  local stage="$TMP_ROOT/fixture-yazi-deb"
+  mkdir -p "$stage/DEBIAN" "$stage/usr/bin"
+  cat > "$stage/DEBIAN/control" <<'EOF'
+Package: yazi
+Version: 26.9.1
+Architecture: amd64
+Maintainer: test <test@example.com>
+Description: test fixture
+EOF
+  cat > "$stage/usr/bin/yazi" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' 'Yazi 26.9.1'
+exit 0
+EOF
+  cat > "$stage/usr/bin/ya" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' 'Ya 26.9.1'
+exit 0
+EOF
+  chmod +x "$stage/usr/bin/yazi" "$stage/usr/bin/ya"
+  dpkg-deb --build "$stage" "$STUB_STATE/fixtures/yazi.deb" >/dev/null
+  linux_sha256_file "$STUB_STATE/fixtures/yazi.deb"
+}
+
 export LINUX_TEST_FZF_SHA256="$(make_fixture fzf fzf '0.76.0 (test)')"
 export LINUX_TEST_STARSHIP_SHA256="$(make_fixture starship starship 'starship 1.28.1')"
 export LINUX_TEST_CC_SWITCH_SHA256="$(make_fixture cc-switch cc-switch 'cc-switch 5.13.0')"
@@ -84,6 +109,9 @@ export LINUX_TEST_CLAUDE_CODE_SHA256="$(make_fixture claude claude '2.1.358 (Cla
 export LINUX_TEST_OPENCODE_SHA256="$(make_fixture opencode opencode '2.6.7')"
 export LINUX_TEST_PI_SHA256="$(make_pi_fixture)"
 export LINUX_TEST_OH_MY_PI_SHA256="$(make_raw_fixture omp-linux-x64 'omp 19.8.14')"
+export LINUX_TEST_GH_SHA256="$(make_fixture gh gh_2.108.0_linux_amd64/bin/gh 'gh version 2.108.0')"
+export LINUX_TEST_LAZYGIT_SHA256="$(make_fixture lazygit lazygit 'lazygit version 0.68.0')"
+export LINUX_TEST_YAZI_SHA256="$(make_deb_fixture)"
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 assert_file() { [[ -f "$1" ]] || fail "missing file $1"; }
@@ -184,6 +212,15 @@ EOF
       *omp-linux-x64)
         cp "$STUB_STATE/fixtures/omp-linux-x64" "$out"
         ;;
+      *gh_2.108.0_linux_amd64.tar.gz)
+        cp "$STUB_STATE/fixtures/gh.tar.gz" "$out"
+        ;;
+      *lazygit_0.68.0_linux_x86_64.tar.gz)
+        cp "$STUB_STATE/fixtures/lazygit.tar.gz" "$out"
+        ;;
+      *yazi-x86_64-unknown-linux-gnu.deb)
+        cp "$STUB_STATE/fixtures/yazi.deb" "$out"
+        ;;
       *zimfw.zsh)
         cat > "$out" <<'EOF'
 if [[ "${1:-}" == init ]]; then
@@ -210,7 +247,7 @@ EOF
 esac
 STUB
 chmod +x "$TMP_ROOT/bin/stub"
-for name in uname sudo apt-get chsh getent zsh git curl wget tmux; do
+for name in uname sudo apt-get chsh getent zsh git curl wget tmux vim; do
   ln -s stub "$TMP_ROOT/bin/$name"
 done
 export PATH="$TMP_ROOT/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -219,7 +256,7 @@ run_installer() { "$ROOT_DIR/linux/install.sh" --no-shell-switch "$@"; }
 
 printf 'case: --list lists linux components\n'
 list_output="$("$ROOT_DIR/linux/install.sh" --list)"
-for component in git zsh zim tmux fzf starship cc-switch-cli codex claude-code opencode pi oh-my-pi; do
+for component in git zsh zim tmux fzf starship cc-switch-cli gh yazi vim lazygit codex claude-code opencode pi oh-my-pi; do
   grep -q "^$component	" <<< "$list_output" || fail "--list missing $component"
 done
 
@@ -310,6 +347,36 @@ if STUB_BAD_DOWNLOAD=omp-linux-x64 run_installer --only oh-my-pi >/dev/null 2>"$
 fi
 assert_contains "$TMP_ROOT/omp-checksum.err" 'Checksum mismatch'
 assert_absent "$HOME/.local/bin/omp"
+
+printf 'case: vim installs apt package and verifies\n'
+: > "$STUB_LOG"
+run_installer --only vim >/dev/null
+assert_log_contains 'apt-get install -y --no-install-recommends vim'
+
+printf 'case: gh, lazygit, and yazi install pinned binaries\n'
+: > "$STUB_LOG"
+run_installer --only gh,lazygit,yazi >/dev/null
+for binary in gh lazygit yazi ya; do
+  assert_file "$HOME/.local/bin/$binary"
+  [[ -x "$HOME/.local/bin/$binary" ]] || fail "$binary is not executable"
+done
+assert_contains "$STUB_LOG" 'gh_2.108.0_linux_amd64.tar.gz'
+assert_contains "$STUB_LOG" 'lazygit_0.68.0_linux_x86_64.tar.gz'
+assert_contains "$STUB_LOG" 'yazi-x86_64-unknown-linux-gnu.deb'
+
+printf 'case: rollback removes gh, lazygit, yazi, and ya\n'
+"$ROOT_DIR/linux/install.sh" --rollback latest >/dev/null
+for binary in gh lazygit yazi ya; do
+  assert_absent "$HOME/.local/bin/$binary"
+done
+
+printf 'case: Debian package checksum mismatch aborts before installing\n'
+if STUB_BAD_DOWNLOAD=yazi-x86_64-unknown-linux-gnu.deb run_installer --only yazi >/dev/null 2>"$TMP_ROOT/yazi-checksum.err"; then
+  fail 'yazi checksum mismatch accepted'
+fi
+assert_contains "$TMP_ROOT/yazi-checksum.err" 'Checksum mismatch'
+assert_absent "$HOME/.local/bin/yazi"
+assert_absent "$HOME/.local/bin/ya"
 
 printf 'case: checksum mismatch aborts before installing\n'
 rm -f "$HOME/.local/bin/starship"
