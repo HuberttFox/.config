@@ -1,7 +1,7 @@
 # Used only inside tmux to keep the pane title and prompt compact.
 add_newline = false
 # Keep prompt rendering snappy in busy repos and remote sessions.
-scan_timeout = 30
+scan_timeout = 300
 
 # Show only the essentials in tmux panes: path, git state, and Python env.
 format = "$directory$git_branch$git_status$python"
