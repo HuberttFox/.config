@@ -31,6 +31,12 @@ pi/
 raycast/extensions/
 raycast/extensions/node_modules/
 raycast/ai/providers.yaml
+dida-cli/
+gh/
+google-chrome-for-testing/
+nextjs-nodejs/
+pulse/
+mimeapps.list
 
 .backup/
 rustdesk/*.toml
